@@ -18,7 +18,9 @@ store = "Exelvision EXL100 Settings"
 min_contract = 1
 reset_ms = 20
 hooks = "exelvision"             # the code of the core is the library exelvision (lib/exelvision.cc): it exports the core hooks
-caps = []                        # the media of the core's own come with the media step (T353 step E)
+caps = []
+service_op = "exelvision.poll"   # every 500 ms: the Exelmemoire's file is read when the machine has it on, written when the program has changed it (T353 S11)
+service_period_ms = 500
 
 # 384 x 288 shown 3 x 3 (1152 x 864), centred on 1920 x 1080; the buffers are the reset values of FB_BASE / FB_STRIDE (rtl/exelvision_regs.v)
 [video]
@@ -140,3 +142,56 @@ closes_menu = true
 [[task]]
 label = "Save picture to file"
 op = "exelvision.save"
+
+# ---- media (T353 step E): the person's files, read by the library through the base's file service
+[[task]]
+label = "Tape: play / pause"
+op = "exelvision.tape_play"
+
+[[task]]
+label = "Tape: rewind"
+op = "exelvision.tape_rewind"
+
+[[media]]
+name = "Cartridge"
+state = "exelvision.cart"
+eject_op = "exelvision.cart_eject"
+exts = ".rom,.bin"
+mount = "Insert cartridge"
+eject_closes = true
+
+[[media]]
+name = "Tape"
+state = "exelvision.tape"
+eject_op = "exelvision.tape_eject"
+exts = ".k7"
+mount = "Load tape"
+mounted_tasks = "Tape: play / pause,Tape: rewind"
+
+[[media]]
+name = "Exelmemoire"
+state = "exelvision.memo"
+exts = ".mem"
+
+[[filetype]]
+ext = ".rom"
+  [[filetype.action]]
+  label = "Insert cartridge"
+  op = "exelvision.cart_load"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+[[filetype]]
+ext = ".bin"
+  [[filetype.action]]
+  label = "Insert cartridge"
+  op = "exelvision.cart_load"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+[[filetype]]
+ext = ".k7"
+  [[filetype.action]]
+  label = "Load tape"
+  op = "exelvision.tape_load"
+  bind = [ { arg = "path", file = true } ]

@@ -13,9 +13,16 @@
 //   L5  the CROS goes through the loader, the EXL135 boot ROM into the DDR2 window at 0x12000 of the machine's window
 //   L6  a timeout of the machine (STATUS b4) is reported to the person
 //   L7  a base of another major is refused
+//   M1  the cartridge: sizes 8192, 16384, 32256 and 32768 load at the start of the slot (32256 bytes at most) with the rest FF, the machine is held while the bytes go in and
+//       let go afterwards; another size and a missing file are refused, nothing is loaded; ejecting fills the slot with FF; the state names the file
+//   M2  the tape: the file goes into the tape window of the DDR2 (0x80000), cfg.tape_len holds its length, the deck rewinds; too long and empty are refused; eject sets length 0
+//   M3  the Exelmemoire: with the setting on, the file is read into the machine at the first poll; a change of the program (memo.writes) is written to the file when it has stood
+//       for a poll; no change, no write; the setting off reads the file again next time. Negative control: with the write switched off (exelvision_memo_break) the check
+//       "the file holds what the machine holds" fails, as it must
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "libapi.h"
 #include "libfmt.h"
 #include "core_hooks.h"
@@ -23,6 +30,7 @@
 
 extern "C" int exelvision_register(const LibApi *api, LibRecord *out);
 extern "C" void exelvision_rom_expect(int which, const char *sha1_hex);
+extern "C" void exelvision_memo_break(int on);
 
 static int fails;
 #define CHECK(c) do { const bool ok_ = (c); printf("%s line %d: %s\n", ok_ ? "ok  " : "FAIL", __LINE__, #c); fails += !ok_; } while (0)
@@ -39,8 +47,13 @@ static uint16_t ld_addr = 0;
 static bool ld_timeout = false;
 static uint32_t ddr_off = 0, ddr_len = 0;
 static uint8_t ddr_buf[8192];
+static uint8_t tape_win[0x20000];
+static bool tape_seen;
+static uint8_t memo_ram[16384];              // the Exelmemoire's RAM behind its second port
+static uint16_t memo_ad = 0;
 static uint8_t io_rd(uint32_t r)
 {
+    if (r == off(DRV_memo_data_ADDR)) { return memo_ram[memo_ad++ & 16383]; }
     if (r == off(DRV_machine_status_ADDR)) {
         return ld_timeout ? 0x10 : 0;
     }
@@ -48,17 +61,72 @@ static uint8_t io_rd(uint32_t r)
 }
 static void io_wr(uint32_t r, uint8_t v)
 {
-    if (r == off(DRV_load_sel_ADDR)) { ld_sel = v & 7; }
+    if (r == off(DRV_memo_data_ADDR)) { memo_ram[memo_ad++ & 16383] = v; regs[off(DRV_memo_writes_ADDR)]++; }
+    else if (r == off(DRV_memo_addr_ADDR)) { memo_ad = (uint16_t)((memo_ad & 0xFF00) | v); }
+    else if (r == off(DRV_memo_addr_ADDR) + 1) { memo_ad = (uint16_t)((memo_ad & 0x00FF) | (v << 8)); }
+    else if (r == off(DRV_load_sel_ADDR)) { ld_sel = v & 7; }
     else if (r == off(DRV_load_addr_ADDR)) { ld_addr = (uint16_t)((ld_addr & 0xFF00) | v); }
     else if (r == off(DRV_load_addr_ADDR) + 1) { ld_addr = (uint16_t)((ld_addr & 0x00FF) | (v << 8)); }
     else if (r == off(DRV_load_data_ADDR)) { ld_mem[ld_sel][ld_addr++] = v; ld_n[ld_sel]++; }
     else if (r < sizeof regs) { regs[r] = v; }
 }
-static void io_ddr_write(uint32_t o, const void *p, uint32_t n) { ddr_off = o; ddr_len = n; memcpy(ddr_buf, p, n < sizeof ddr_buf ? n : sizeof ddr_buf); }
+static void io_ddr_write(uint32_t o, const void *p, uint32_t n) {
+    if (o >= 0x01080000 && o + n <= 0x01080000 + sizeof tape_win) { memcpy(tape_win + (o - 0x01080000), p, n); tape_seen = true; return; }
+    ddr_off = o; ddr_len = n; memcpy(ddr_buf, p, n < sizeof ddr_buf ? n : sizeof ddr_buf); }
 static void io_video_format(uint8_t) { video_format_calls++; }
 static void board_video_set_system(int sys) { board_sys = sys; }
 
+// a small file medium: the files by path, with what a save wrote
+struct FakeFile { char path[96]; uint8_t *data; uint32_t n; };
+static FakeFile files[8];
+static int saves;
+static FakeFile *ffind(const char *p) { for (auto &f : files) { if (f.data && strcmp(f.path, p) == 0) { return &f; } } return nullptr; }
+static void fput(const char *p, const uint8_t *d, uint32_t n)
+{
+    FakeFile *f = ffind(p);
+    if (!f) { for (auto &x : files) { if (!x.data) { f = &x; break; } } }
+    free(f->data);
+    f->data = (uint8_t *)malloc(n ? n : 1);
+    memcpy(f->data, d, n);
+    f->n = n;
+    snprintf(f->path, sizeof f->path, "%s", p);
+}
+static bool fs_stat(const char *p, uint64_t *sz, bool *dir) { FakeFile *f = ffind(p); if (!f) { return false; } *sz = f->n; *dir = false; return true; }
+static SvcFile *fs_open(const char *p, bool) { return (SvcFile *)ffind(p); }
+static bool fs_read(SvcFile *h, uint64_t o, void *b, uint32_t n) { FakeFile *f = (FakeFile *)h; if (o + n > f->n) { return false; } memcpy(b, f->data + o, n); return true; }
+static void fs_close(SvcFile *) {}
+static bool fs_save(const char *p, const void *b, uint32_t n) { fput(p, (const uint8_t *)b, n); saves++; return true; }
+static bool ctx_core_folder(const char *, char *out, int n) { snprintf(out, (size_t)n, "/usb0/cores/exelvision"); return true; }
+
 static LibRecord rec;
+static int call(const char *name, const uint8_t *data, uint32_t n, char *msg, int msglen);
+static int call_path(const char *name, const char *path, char *msg, int msglen)
+{
+    OpArgs a;
+    OpOut o;
+    memset(&a, 0, sizeof a);
+    memset(&o, 0, sizeof o);
+    a.n = 1;
+    a.sv[0] = path;
+    o.msg = msg;
+    o.msglen = msglen;
+    for (int i = 0; i < rec.nops; i++) {
+        if (strcmp(rec.ops[i].name, name) == 0) {
+            return rec.ops[i].fn(0, a, o);
+        }
+    }
+    return -1000;
+}
+static int call0(const char *name, char *msg, int msglen) { return call(name, nullptr, 0, msg, msglen); }
+static const char *state(const char *name)
+{
+    for (int i = 0; i < rec.nstates; i++) {
+        if (strcmp(rec.states[i].name, name) == 0) {
+            return rec.states[i].get(0);
+        }
+    }
+    return "?";
+}
 
 static int call(const char *name, const uint8_t *data, uint32_t n, char *msg, int msglen)
 {
@@ -85,9 +153,13 @@ int main()
 {
     SvcIo io;
     SvcBoard board;
+    SvcFs fs;
+    SvcCtx ctx;
     LibApi api;
     memset(&io, 0, sizeof io);
     memset(&board, 0, sizeof board);
+    memset(&fs, 0, sizeof fs);
+    memset(&ctx, 0, sizeof ctx);
     memset(&api, 0, sizeof api);
     memset(&rec, 0, sizeof rec);
     io.size = sizeof io;
@@ -100,6 +172,12 @@ int main()
     api.struct_size = sizeof api;
     api.abi_major = U2A_ABI_MAJOR;
     api.abi_minor = U2A_BASE_MINOR;
+    fs.size = sizeof fs;
+    fs.stat = fs_stat; fs.open = fs_open; fs.read = fs_read; fs.close = fs_close; fs.save = fs_save;
+    ctx.size = sizeof ctx;
+    ctx.core_folder = ctx_core_folder;
+    api.fs = &fs;
+    api.ctx = &ctx;
     api.io = &io;
     api.board = &board;
 
@@ -112,8 +190,8 @@ int main()
             found += strcmp(rec.ops[i].name, w) == 0;
         }
     }
-    CHECK(rec.nops == 5 && found == 5);
-    CHECK(rec.nstates == 1 && strcmp(rec.states[0].name, "exelvision.frames") == 0);
+    CHECK(rec.nops == 12 && found == 5);
+    CHECK(rec.nstates == 4 && strcmp(rec.states[0].name, "exelvision.frames") == 0);
     CHECK(rec.nexport_list == 1 && strcmp(rec.export_list[0].name, "corehooks") == 0 && rec.export_list[0].major == 1);
     const CoreHooks *h = (const CoreHooks *)rec.export_list[0].table;
     CHECK(h && h->size == rec.export_list[0].size && h->size == offsetof(CoreHooks, menu_closed));
@@ -173,6 +251,84 @@ int main()
     ld_timeout = true;
     msg[0] = 0;
     CHECK(call("exelvision.put_cros", cros, 8192, msg, sizeof msg) == OPE_FAILED && strstr(msg, "timeout"));
+
+    // M1
+    static uint8_t img[32768], ff[32768];
+    memset(ff, 0xFF, sizeof ff);
+    const uint32_t sizes[] = { 8192, 16384, 32256, 32768 };
+    for (uint32_t sz : sizes) {
+        pattern(img, (int)sz, (int)(sz >> 12));
+        fput("/usb0/games/cart.rom", img, sz);
+        memset(ld_mem[2], 0x55, sizeof ld_mem[2]);
+        reset_loader();
+        regs[ctrl] = 0x00;
+        msg[0] = 0;
+        const uint32_t kept = sz < 32256 ? sz : 32256;
+        CHECK(call_path("exelvision.cart_load", "/usb0/games/cart.rom", msg, sizeof msg) == OPE_OK);
+        CHECK(memcmp(ld_mem[2], img, kept) == 0 && memcmp(ld_mem[2] + kept, ff + kept, 32768 - kept) == 0);
+        CHECK((regs[ctrl] & 1) == 0 && strcmp(state("exelvision.cart"), "cart.rom") == 0);
+    }
+    pattern(img, 10000, 1);
+    fput("/usb0/games/odd.rom", img, 10000);
+    reset_loader();
+    memset(ld_mem[2], 0x55, 16);
+    CHECK(call_path("exelvision.cart_load", "/usb0/games/odd.rom", msg, sizeof msg) == OPE_FAILED && strstr(msg, "8192") && ld_n[2] == 0 && ld_mem[2][0] == 0x55);
+    CHECK(call_path("exelvision.cart_load", "/usb0/games/none.rom", msg, sizeof msg) == OPE_FAILED && ld_n[2] == 0);
+    CHECK(call0("exelvision.cart_eject", msg, sizeof msg) == OPE_OK && memcmp(ld_mem[2], ff, 32768) == 0 && strcmp(state("exelvision.cart"), "Empty") == 0);
+
+    // M2
+    static uint8_t k7[0x20000];
+    pattern(k7, 0x20000, 9);
+    fput("/usb0/tapes/game.k7", k7, 70000);
+    msg[0] = 0;
+    CHECK(call_path("exelvision.tape_load", "/usb0/tapes/game.k7", msg, sizeof msg) == OPE_OK && tape_seen && memcmp(tape_win, k7, 70000) == 0);
+    const uint32_t tl = off(DRV_cfg_tape_len_ADDR);
+    CHECK((uint32_t)(regs[tl] | regs[tl + 1] << 8 | regs[tl + 2] << 16 | regs[tl + 3] << 24) == 70000);
+    CHECK(regs[off(DRV_keys_k7ctl_ADDR)] == 2 && strcmp(state("exelvision.tape"), "game.k7") == 0);
+    CHECK(call0("exelvision.tape_play", msg, sizeof msg) == OPE_OK && regs[off(DRV_keys_k7ctl_ADDR)] == 1);
+    fput("/usb0/tapes/big.k7", k7, 0x20000);
+    fput("/usb0/tapes/empty.k7", k7, 0);
+    CHECK(call_path("exelvision.tape_load", "/usb0/tapes/empty.k7", msg, sizeof msg) == OPE_FAILED);
+    CHECK(call_path("exelvision.tape_load", "/usb0/tapes/big.k7", msg, sizeof msg) == OPE_OK && (regs[tl + 2] | regs[tl + 3] << 8) == 2);
+    CHECK(call0("exelvision.tape_eject", msg, sizeof msg) == OPE_OK && regs[tl] == 0 && regs[tl + 1] == 0 && regs[tl + 2] == 0 && strcmp(state("exelvision.tape"), "Empty") == 0);
+
+    // M3
+    static uint8_t memo_file[16384];
+    pattern(memo_file, 16384, 3);
+    fput("/usb0/cores/exelvision/exelmemoire.mem", memo_file, 16384);
+    regs[off(DRV_cfg_flags0_ADDR)] = 0x00;
+    memset(memo_ram, 0, sizeof memo_ram);
+    CHECK(call0("exelvision.poll", msg, sizeof msg) == OPE_OK && memo_ram[5] == 0 && strcmp(state("exelvision.memo"), "Off") == 0);       // off: nothing read
+    regs[off(DRV_cfg_flags0_ADDR)] = 0x02;
+    saves = 0;
+    CHECK(call0("exelvision.poll", msg, sizeof msg) == OPE_OK && memcmp(memo_ram, memo_file, 16384) == 0);                                  // read at the first poll
+    CHECK(call0("exelvision.poll", msg, sizeof msg) == OPE_OK && saves == 0);                                                              // what the loading wrote is no change
+    // the program writes: one poll sees the change, the next finds it stood still and saves
+    memo_ad = 100;
+    uint8_t *wr = &regs[off(DRV_memo_writes_ADDR)];
+    memo_ram[100] ^= 0xA5; (*wr)++;
+    call0("exelvision.poll", msg, sizeof msg);
+    CHECK(saves == 0 && strstr(state("exelvision.memo"), "not saved"));
+    call0("exelvision.poll", msg, sizeof msg);
+    FakeFile *mf = ffind("/usb0/cores/exelvision/exelmemoire.mem");
+    CHECK(saves == 1 && mf && mf->n == 16384 && memcmp(mf->data, memo_ram, 16384) == 0);                                                   // the file holds what the machine holds
+    call0("exelvision.poll", msg, sizeof msg);
+    CHECK(saves == 1);                                                                                                                       // no change, no write
+    // negative control: a build that does not write the file must fail the check above
+    exelvision_memo_break(1);
+    memo_ram[200] ^= 0x5A; (*wr)++;
+    call0("exelvision.poll", msg, sizeof msg);
+    call0("exelvision.poll", msg, sizeof msg);
+    mf = ffind("/usb0/cores/exelvision/exelmemoire.mem");
+    CHECK(!(mf && memcmp(mf->data, memo_ram, 16384) == 0));                                                                                 // the control fails, as it must
+    exelvision_memo_break(0);
+    // the setting off and on again: the file is read again
+    regs[off(DRV_cfg_flags0_ADDR)] = 0x00;
+    call0("exelvision.poll", msg, sizeof msg);
+    memset(memo_ram, 0, sizeof memo_ram);
+    regs[off(DRV_cfg_flags0_ADDR)] = 0x02;
+    call0("exelvision.poll", msg, sizeof msg);
+    CHECK(memcmp(memo_ram, mf->data, 16384) == 0);
 
     // L7
     api.abi_major = U2A_ABI_MAJOR + 1;
