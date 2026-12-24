@@ -46,7 +46,7 @@ Test files of the same commit (`test/` there, GPL as above), used by `cores/exel
 - **C1 `exl100.v` (T353 D4).** Two parameters `CART_EXT` and `MEMO_EXT`, default `MEM_EXT`: with `MEM_EXT = 1` the cartridge, and the Exelmemoire RAM and its CROS, can stay in
   block RAM while the rest of the external memory (EXL135, Exeltel system ROM, speech ROM, tape) goes to the DDR2. The external-access terms (`ext_cart`, `ext_memo`, new
   `ext_sis`, `ext_hit`, `mem_addr`, `di20`) follow the three parameters; the cartridge's ROM is not written by the CPU in either memory (the source did so only for the Exeltel's
-  pages); the RAM of the Exelmemoire has Xilinx's `ram_style = "block"` in place of the Quartus attribute `ramstyle = "no_rw_check"`. With `MEM_EXT = 0` or `1` and the two new
+  pages); the cartridge's block RAM starts as FF (an empty slot reads FF, as the bus without a device does); the RAM of the Exelmemoire has Xilinx's `ram_style = "block"` in place of the Quartus attribute `ramstyle = "no_rw_check"`. With `MEM_EXT = 0` or `1` and the two new
   parameters left at their default the machine is the source's (the bench `sim/machine/run.sh` runs the two source variants and the hybrid).
 - **C2 `fdc1772.v` (T353).** The parameters moved into the module header (`#(...)`) and the ports' ranges `[W:0]` written `[FD_NUM-1:0]`: the source declares `localparam W` in
   the body after the ports that use it, which Verilator accepts and Yosys (and the Verilog rules) do not; no behaviour changes.

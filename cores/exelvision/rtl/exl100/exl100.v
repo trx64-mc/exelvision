@@ -384,6 +384,8 @@ tms3556 #(.VRAM_BITS(15)) vdp (
 reg [7:0] sram [0:2047];
 reg [7:0] cart [0:32767];
 initial if (CART_INIT != "") $readmemh(CART_INIT, cart);
+integer cart_i;
+initial if (CART_INIT == "" && CART_EXT == 0) for (cart_i = 0; cart_i < 32768; cart_i = cart_i + 1) cart[cart_i] = 8'hFF;   // an empty slot reads FF (T353)
 reg [7:0] sram_q, cart_q;
 wire es_cart = (a20 >= 16'h0200) && (a20 < 16'h8000);
 wire es_sram = (a20[15:11] == 5'b11000);
