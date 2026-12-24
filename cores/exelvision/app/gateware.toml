@@ -1,9 +1,8 @@
 # Made from the example core's file (cores/example/app/gateware.toml). Owned by this core, yours to change; it is not part of the host contract.
 #
 # TOML A of the Exelvision EXL100 core (T239.3 D55 of MultiCore): the gateware's registers as capabilities. The register block is cores/exelvision/rtl/exelvision_regs.v with the
-# parameters of cores/exelvision/layer2_exelvision.v (ID "EXEL", 200 lines of 352 pixels); the host decodes 0x101A0000-0x101AFFFF to the core's window cw_*, so a
-# register's offset is its address minus 0x101A0000. Taken from MultiCore's cores/ddt_novic/app/gateware.toml (the same register block) with the registers
-# machine.vmode (the 60 Hz raster) and machine.picture (the test picture, cores/exelvision/rtl/exelvision_video.v) added.
+# parameters of cores/exelvision/layer2_exelvision.v (ID "EXEL", 288 lines of 384 pixels); the host decodes 0x101A0000-0x101AFFFF to the core's window cw_*, so a
+# register's offset is its address minus 0x101A0000. Taken from MultiCore's cores/ddt_novic/app/gateware.toml (the same register block) as the starting point; the machine's registers are this core's.
 # Not described: page 6 (0x101A6000-0x101A6FFF), which exelvision_regs forwards to the host's pixel layer; the host's TOML A owns that layer.
 # desc.toml names a register of this file as "block.property" (the SDK's tools/descrec.py), so each number stands once.
 [io]
@@ -91,7 +90,7 @@ size = 0x8
   width = 32
   dir = "r"
 
-# 035-038: the picture's geometry, the parameters GEOM_LINES and PIX_W of exelvision_regs (this core: 200 lines of 352 pixels). GEOM_LINES is a 16 bit value at 035-036
+# 035-038: the picture's geometry, the parameters GEOM_LINES and PIX_W of exelvision_regs (this core: 288 lines of 384 pixels). GEOM_LINES is a 16 bit value at 035-036
 [[block]]
 name = "geom"
 module = "exelvision_regs"
@@ -109,9 +108,9 @@ size = 0x4
   width = 16
   dir = "r"
 
-# 0A0-0AB: the machine. ctrl b0 holds the core in reset (the init hook sets it, the release hook clears it), b1 halts it; vmode b0 the 60 Hz raster
-# (the operation exelvision.set_system writes it); picture b1:0 the test picture (the setting "Test picture", a reg_bind: the base writes the whole register,
-# so it holds nothing else); status b0 in reset, b1 held; frames is the core's own 32 bit word (this core: the frame counter)
+# 0A0-0AB: the machine. ctrl b0 holds the core in reset (the init hook sets it, the release hook clears it), b1 halts it; status b0 in reset (held, or the PLL not
+# locked), b1 held (Freeze), b2 the machine's PLL is locked, b3 the DDR2 hub gave up on a request (sticky until reset), b4 an access that waits for the machine
+# timed out (a write of the register clears it), b5 the EXL135 is busy, b6 the tape runs; frames is the number of frames the machine has drawn
 [[block]]
 name = "machine"
 module = "exelvision_regs"
@@ -132,28 +131,10 @@ size = 0xC
     shift = 1
     bits = 1
   [[block.property]]
-  name = "vmode"
-  offset = 0x1
-  width = 8
-  dir = "rw"
-    [[block.property.field]]
-    name = "r60"
-    shift = 0
-    bits = 1
-  [[block.property]]
-  name = "picture"
-  offset = 0x2
-  width = 8
-  dir = "rw"
-    [[block.property.field]]
-    name = "pattern"
-    shift = 0
-    bits = 2
-  [[block.property]]
   name = "status"
   offset = 0x4
   width = 8
-  dir = "r"
+  dir = "rw"
     [[block.property.field]]
     name = "in_reset"
     shift = 0
@@ -162,11 +143,133 @@ size = 0xC
     name = "held"
     shift = 1
     bits = 1
+    [[block.property.field]]
+    name = "pll_locked"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "ddr_gave_up"
+    shift = 3
+    bits = 1
+    [[block.property.field]]
+    name = "timed_out"
+    shift = 4
+    bits = 1
+    [[block.property.field]]
+    name = "disk_busy"
+    shift = 5
+    bits = 1
+    [[block.property.field]]
+    name = "tape_runs"
+    shift = 6
+    bits = 1
   [[block.property]]
   name = "frames"
   offset = 0x8
   width = 32
   dir = "r"
+
+# 0B0-0B7: the configuration word of the machine (exelvision_machine.v); every write sends the whole word to the machine's clock.
+# flags0: bit 0 Exeltel, 1 Exelmemoire, 2 EXL135, 3 mouse, 4 speech chip, 5 tape sound, 6 orange joystick on port 2, 7 cartridge slot of the Exeltel
+# flags1: bits 1:0 modem speed, 2 carrier, 3 printer ready, 4 USB keyboard by position (0: AZERTY by label)
+# tape_len: the tape's length in bytes (18 bits). The settings of the menu are bound to flags0 and flags1 as whole registers (reg_bind): every bit that is not a
+# setting is 0 there.
+[[block]]
+name = "cfg"
+module = "exelvision_regs"
+owner = "core"
+address = 0x101A00B0
+size = 0x8
+  [[block.property]]
+  name = "flags0"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "exeltel"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "memoire"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "disk"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "mouse"
+    shift = 3
+    bits = 1
+    [[block.property.field]]
+    name = "speech"
+    shift = 4
+    bits = 1
+    [[block.property.field]]
+    name = "tape_sound"
+    shift = 5
+    bits = 1
+    [[block.property.field]]
+    name = "orange_port2"
+    shift = 6
+    bits = 1
+    [[block.property.field]]
+    name = "cart_slot"
+    shift = 7
+    bits = 1
+  [[block.property]]
+  name = "flags1"
+  offset = 0x1
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "modem_speed"
+    shift = 0
+    bits = 2
+    [[block.property.field]]
+    name = "carrier"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "printer_ready"
+    shift = 3
+    bits = 1
+    [[block.property.field]]
+    name = "kbd_position"
+    shift = 4
+    bits = 1
+  [[block.property]]
+  name = "tape_len"
+  offset = 0x4
+  width = 32
+  dir = "rw"
+
+# 0B8-0BA: the USB keyboard as key events and the tape deck's buttons. rawkey: a write is {release, HID usage} (120 + the bit of the modifier byte for the
+# modifiers), a read gives b0 = 1: room for 8 more events (every write waits until the machine has taken the event, so there is always room)
+[[block]]
+name = "keys"
+module = "exelvision_regs"
+owner = "core"
+address = 0x101A00B8
+size = 0x3
+  [[block.property]]
+  name = "rawkey"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "k7ctl"
+  offset = 0x2
+  width = 8
+  dir = "w"
+    [[block.property.field]]
+    name = "play"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "rewind"
+    shift = 1
+    bits = 1
 
 # 0C0-0CB: the picture's frame buffers. fb_base and fb_stride have the reset values of fbb_r and fbs_r in exelvision_regs.v: the host's REU block, four buffers one megabyte apart
 [[block]]
@@ -206,3 +309,50 @@ size = 0xC
     [[block.property.state]]
     name = "reset"
     value = 0x00100000
+
+# 0D0-0D4: the loader of the machine's own memories: sel (0 ROM 7020, 1 ROM 7041, 2 cartridge, 3 CROS, 4 ROM 7040, 5 ROM 7042), addr (the next byte's address, counts up with
+# every write of data), data (write only). An access waits until the machine has taken the byte.
+[[block]]
+name = "load"
+module = "exelvision_regs"
+owner = "core"
+address = 0x101A00D0
+size = 0x5
+  [[block.property]]
+  name = "sel"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "addr"
+  offset = 0x2
+  width = 16
+  dir = "rw"
+  [[block.property]]
+  name = "data"
+  offset = 0x4
+  width = 8
+  dir = "w"
+
+# 0E0-0E5: the Exelmemoire's RAM (16 KB) through its second port: addr, data (a read or a write at addr, then addr counts up), writes (how often the 7020 wrote it; a change = save)
+[[block]]
+name = "memo"
+module = "exelvision_regs"
+owner = "core"
+address = 0x101A00E0
+size = 0x6
+  [[block.property]]
+  name = "addr"
+  offset = 0x0
+  width = 16
+  dir = "rw"
+  [[block.property]]
+  name = "data"
+  offset = 0x2
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "writes"
+  offset = 0x4
+  width = 16
+  dir = "r"

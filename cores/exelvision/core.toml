@@ -1,4 +1,4 @@
-# The Exelvision EXL100 core: a test picture on HDMI and the A/V port, its own app, network and USB/SD through the base, no drive.
+# The Exelvision EXL100 core: the EXL 100 / Exeltel machine of shaeon/exl100 on HDMI and the A/V port, its own app, network and USB/SD through the base, no drive.
 # One flat table: the large-core build (tools/build.sh reads features, defs, rtl, vhdl2008, include_dirs, data_files), the pack
 # (tools/pack_core.sh reads name, version, short, icon, install_dir, install_stage).
 id           = "exelvision"
@@ -12,5 +12,12 @@ experimental = true
 features     = "jtag"
 defs         = ""
 # the core's own RTL besides layer2_exelvision.v, read in this order by the build
-rtl          = ["rtl/exelvision_regs.v", "rtl/exelvision_pixw.v", "rtl/exelvision_dots.v", "rtl/exelvision_clk_load.v", "rtl/exelvision_video.v", "rtl/exelvision_jrd.v"]
+rtl          = ["rtl/exelvision_regs.v", "rtl/exelvision_xfer.v", "rtl/exelvision_pll.v", "rtl/exelvision_clken.v", "rtl/exelvision_keys.v",
+                "rtl/exelvision_c64map.v", "rtl/exelvision_usbmap.v", "rtl/exelvision_ddr.v", "rtl/exelvision_pixw.v", "rtl/exelvision_clk_load.v", "rtl/exelvision_jrd.v",
+                "rtl/exelvision_machine.v",
+                "rtl/exl100/tms7000.v", "rtl/exl100/tms3556.v", "rtl/exl100/exl_ir_tx.v", "rtl/exl100/exl_uart_tx.v", "rtl/exl100/exl_k7.v",
+                "rtl/exl100/exl_modem.v", "rtl/exl100/exl_raton.v", "rtl/exl100/exl_vsm.v", "rtl/exl100/floppy.v", "rtl/exl100/fdc1772.v",
+                "rtl/exl100/exl135.v", "rtl/exl100/TMS5220.vhd", "rtl/exl100/exl100.v"]
+# TMS5220.vhd is VHDL-2008 (the only VHDL file of the list)
+vhdl2008     = true
 icon         = "logo/icon.rgb565"

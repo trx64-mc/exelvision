@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Made from the example core's file (cores/example/app/lib/example.cc). Owned by this core, yours to change; it is not part of the host contract.
-// What this file fixes: a picture of W x H = 352 x 200 RGB565 pixels, rows of W x 2 bytes packed (the host's stride, the same numbers as app/desc.toml [video] w and h
-// and the frame writer's COLS and LINES).
+// Made from the example core's file (cores/example/app/lib/example.cc), changed for the Exelvision core (T353). Owned by this core, yours to change; it is not part of
+// the host contract.
+// What this file fixes: a picture of W x H = 384 x 288 RGB565 pixels, rows of W x 2 bytes packed (the host's stride, the same numbers as app/desc.toml [video] w and h
+// and the frame writer's COLS and LINES in layer2_exelvision.v).
 //
-// The code of the Exelvision EXL100 core (the library `exelvision` of app/sdk.toml, the hooks desc.toml names): the core hooks, two operations and one state.
-//   init, release    hold the machine and let it go (CTRL b0): the base's Reset and Restart Core hold and release with these two calls
-//   start            the "Video system" in force once more at the start (the hooks below say why)
+// The code of the Exelvision core (the library `exelvision` of app/sdk.toml, the hooks desc.toml names): the core hooks, the operations that put the person's ROMs
+// into the machine, one more that saves the picture, one state.
+//   init, release       hold the machine and let it go (CTRL b0): the base's Reset and Restart Core hold and release with these two calls
+//   exelvision.put_7020, put_7041   the machine's two CPUs' internal ROMs (T353 D8): the size and the SHA-1 are checked, a file that is not the dump is refused
+//                       with the SHA-1 the machine expects; the bytes go into the machine through the loader registers (load.sel, load.addr, load.data)
+//   exelvision.put_cros the Exelmemoire's CROS (8 KB), through the loader; exelvision.put_exeldisk the EXL135's boot ROM (8 KB), into the DDR2 window of the machine
 //   exelvision.save     the picture on the screen as a BMP file shot_NNN.bmp in the core's folder (cores/exelvision/ beside the .cor, on the USB stick
-//                    or the SD card it was started from): file access through the base (svc fs), the frame buffer through the DDR2 window (svc io)
-//   exelvision.set_system  the setting "Video system": the System Mode of the host's outputs and the 60 Hz raster (VMODE b0)
-//   exelvision.frames   the frame counter of the gateware (INFO, 0x0A8): it rises while the picture runs and stands while the menu has it frozen
-// Both are reachable over the network as every operation of the app is (the base's REST service: GET /v1/state, POST /v1/ops).
+//                       or the SD card it was started from): file access through the base (svc fs), the frame buffer through the DDR2 window (svc io)
+//   exelvision.frames   the frame counter of the gateware (machine.frames): it rises while the picture runs and stands while the menu has it frozen
+// The keyboard is the base's rawkeys engine (app/desc.toml [rawkeys]); the settings are bound to the registers cfg.flags0 and cfg.flags1 (reg_bind), so the library has no
+// code for them. Every operation is reachable over the network as every operation of the app is (the base's REST service: GET /v1/state, POST /v1/ops).
 // The registers are named by the driver table the SDK generates from gateware.toml (DRV_<block>_<property>_ADDR), relative to the core window.
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include "libapi.h"
 #include "libfmt.h"
 #include "core_hooks.h"
@@ -24,7 +29,10 @@ namespace {
 
 const LibApi *g_api;
 
-enum { W = 352, H = 200, ROW = W * 2, DDR_WINDOW = 0x01000000 };
+enum { W = 384, H = 288, ROW = W * 2, DDR_WINDOW = 0x01000000 };
+// the machine's own window of the DDR2 (exelvision_ddr.v BASE 0x02000000): the app's ddr_write offset is the address minus DDR_WINDOW
+enum { MACHINE_WIN = 0x02000000 - DDR_WINDOW, WIN_EXELDISK = 0x12000 };
+enum { LD_ROM7020 = 0, LD_ROM7041 = 1, LD_CART = 2, LD_CROS = 3 };
 uint8_t g_file[BMP565_HEADER + ROW * H];
 char g_frames[16];
 
@@ -90,26 +98,134 @@ int save(CoreCtx *, const OpArgs &, OpOut &o)
     return fail(o, "shot_000.bmp to shot_999.bmp exist already");
 }
 
-// The System Mode of the host's outputs and the raster that goes with it (core-example #8, verified on the board with a Vectrex and an Intellivision
-// core): board->video_set_system (the base's picture_set_system: the 50 or 60 Hz HDMI row, the System Mode the menu shows) and nothing else of the
-// host. No io->video_format (C64_VIDEOFORMAT): that moves sys_clk, the reference of the HDMI synthesizer, and HDMI runs at 62 Hz (NTSC) or 52 Hz
-// (PAL-60). Then VMODE b0, which the raster on pix_y follows (layer2_exelvision.v): the A/V port runs 60 Hz below 288 lines. VMODE is a register of its
-// own: a reg_bind register is written whole from its settings at every commit, and a bit of another meaning in it would be cleared.
-enum { SYS_PAL = 0, SYS_NTSC = 1, SYS_PAL60 = 2 };
-
-void set_system(int sys)
+// ---- SHA-1 (FIPS 180-4), for the check of the two ROMs the machine does not start without
+struct Sha1 {
+    uint32_t h[5];
+    uint8_t buf[64];
+    uint32_t n, total;
+};
+uint32_t rol(uint32_t v, int s) { return (v << s) | (v >> (32 - s)); }
+void sha1_block(Sha1 &c, const uint8_t *p)
 {
-    g_api->board->video_set_system(sys);
-    g_api->io->wr(reg(DRV_machine_vmode_ADDR), sys == SYS_NTSC || sys == SYS_PAL60 ? 1 : 0);
+    uint32_t w[80];
+    for (int i = 0; i < 16; i++) {
+        w[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 | (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];
+    }
+    for (int i = 16; i < 80; i++) {
+        w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    }
+    uint32_t a = c.h[0], b = c.h[1], cc = c.h[2], d = c.h[3], e = c.h[4];
+    for (int i = 0; i < 80; i++) {
+        uint32_t f, k;
+        if (i < 20) { f = (b & cc) | (~b & d); k = 0x5A827999u; }
+        else if (i < 40) { f = b ^ cc ^ d; k = 0x6ED9EBA1u; }
+        else if (i < 60) { f = (b & cc) | (b & d) | (cc & d); k = 0x8F1BBCDCu; }
+        else { f = b ^ cc ^ d; k = 0xCA62C1D6u; }
+        const uint32_t t = rol(a, 5) + f + e + k + w[i];
+        e = d; d = cc; cc = rol(b, 30); b = a; a = t;
+    }
+    c.h[0] += a; c.h[1] += b; c.h[2] += cc; c.h[3] += d; c.h[4] += e;
+}
+void sha1(const uint8_t *data, uint32_t len, uint8_t out[20])
+{
+    Sha1 c;
+    c.h[0] = 0x67452301u; c.h[1] = 0xEFCDAB89u; c.h[2] = 0x98BADCFEu; c.h[3] = 0x10325476u; c.h[4] = 0xC3D2E1F0u;
+    uint32_t i = 0;
+    for (; i + 64 <= len; i += 64) {
+        sha1_block(c, data + i);
+    }
+    uint8_t last[128];
+    const uint32_t rest = len - i;
+    memcpy(last, data + i, rest);
+    last[rest] = 0x80;
+    const uint32_t padded = rest + 1 + 8 <= 64 ? 64 : 128;
+    memset(last + rest + 1, 0, padded - rest - 1);
+    const uint64_t bits = (uint64_t)len * 8;
+    for (int k = 0; k < 8; k++) {
+        last[padded - 1 - k] = (uint8_t)(bits >> (8 * k));
+    }
+    sha1_block(c, last);
+    if (padded == 128) {
+        sha1_block(c, last + 64);
+    }
+    for (int k = 0; k < 20; k++) {
+        out[k] = (uint8_t)(c.h[k / 4] >> (24 - 8 * (k % 4)));
+    }
+}
+void hex(char *dst, const uint8_t *h)
+{
+    static const char d[] = "0123456789abcdef";
+    for (int k = 0; k < 20; k++) {
+        dst[2 * k] = d[h[k] >> 4];
+        dst[2 * k + 1] = d[h[k] & 15];
+    }
+    dst[40] = 0;
 }
 
-int set_system_op(CoreCtx *, const OpArgs &a, OpOut &o)
+// The dumps the machine runs on (T353 D8, MAME's exelv.cpp names exl100in.bin and exl100_7041.bin)
+enum { ROM_7020 = 0, ROM_7041 = 1 };
+const uint32_t rom_size[2] = { 2048, 4096 };
+const char *rom_sha1[2] = { "98a07297dcdacef41c793c197b6496dac1e8e744", "b71d545664a974d8ad39bdf600c5b9884c3efab6" };
+const char *rom_name[2] = { "TMS7020 ROM (exl100in.bin)", "TMS7041 ROM (exl100_7041.bin)" };
+
+// the loader of the register block: sel, the address (16 bit) and then the bytes; every write of data waits until the machine has taken the byte
+bool load(uint8_t sel, const uint8_t *d, uint32_t n)
 {
-    if (!g_api->io || !g_api->board) {
-        return fail(o, "No register window or board service");
+    if (!g_api->io) {
+        return false;
     }
-    const int v = a.i(0);
-    set_system(v < SYS_PAL || v > SYS_PAL60 ? SYS_PAL : v);
+    g_api->io->wr(reg(DRV_load_sel_ADDR), sel);
+    g_api->io->wr(reg(DRV_load_addr_ADDR), 0);
+    g_api->io->wr(reg(DRV_load_addr_ADDR) + 1, 0);
+    for (uint32_t i = 0; i < n; i++) {
+        g_api->io->wr(reg(DRV_load_data_ADDR), d[i]);
+    }
+    return !(g_api->io->rd(reg(DRV_machine_status_ADDR)) & 0x10);       // b4: an access timed out
+}
+
+int put_checked(int which, const OpArgs &a, OpOut &o)
+{
+    if (a.len(0) != rom_size[which]) {
+        int p = 0;
+        str_add(o.msg, o.msglen, &p, rom_name[which]);
+        str_add(o.msg, o.msglen, &p, " must be ");
+        str_num(o.msg, o.msglen, &p, rom_size[which], 1);
+        str_add(o.msg, o.msglen, &p, " bytes");
+        return OPE_FAILED;
+    }
+    uint8_t h[20];
+    sha1(a.p(0), a.len(0), h);
+    char got[41];
+    hex(got, h);
+    if (strcmp(got, rom_sha1[which]) != 0) {
+        int p = 0;
+        str_add(o.msg, o.msglen, &p, rom_name[which]);
+        str_add(o.msg, o.msglen, &p, " is not the dump: SHA-1 ");
+        str_add(o.msg, o.msglen, &p, got);
+        str_add(o.msg, o.msglen, &p, ", expected ");
+        str_add(o.msg, o.msglen, &p, rom_sha1[which]);
+        return OPE_FAILED;
+    }
+    if (!load(which == ROM_7020 ? LD_ROM7020 : LD_ROM7041, a.p(0), a.len(0))) {
+        return fail(o, "The machine did not take the ROM (timeout)");
+    }
+    return OPE_OK;
+}
+int put_7020(CoreCtx *, const OpArgs &a, OpOut &o) { return put_checked(ROM_7020, a, o); }
+int put_7041(CoreCtx *, const OpArgs &a, OpOut &o) { return put_checked(ROM_7041, a, o); }
+int put_cros(CoreCtx *, const OpArgs &a, OpOut &o)
+{
+    if (a.len(0) != 8192) {
+        return fail(o, "The CROS must be 8192 bytes");
+    }
+    return load(LD_CROS, a.p(0), a.len(0)) ? OPE_OK : fail(o, "The machine did not take the CROS (timeout)");
+}
+int put_exeldisk(CoreCtx *, const OpArgs &a, OpOut &o)
+{
+    if (a.len(0) != 8192 || !g_api->io) {
+        return fail(o, "The EXL135 boot ROM must be 8192 bytes");
+    }
+    g_api->io->ddr_write(MACHINE_WIN + WIN_EXELDISK, a.p(0), a.len(0));
     return OPE_OK;
 }
 
@@ -120,16 +236,22 @@ const char *frames(CoreCtx *)
     return g_frames;
 }
 
-const ArgSpec system_arg[] = { ARG_INT("value", SYS_PAL, SYS_PAL60) };
-const LibOpDecl ops[] = { { "exelvision.save", nullptr, 0, save }, { "exelvision.set_system", system_arg, 1, set_system_op } };
+const ArgSpec rom_arg[] = { ARG_BLOB("data") };
+const LibOpDecl ops[] = {
+    { "exelvision.save", nullptr, 0, save },
+    { "exelvision.put_7020", rom_arg, 1, put_7020 },
+    { "exelvision.put_7041", rom_arg, 1, put_7041 },
+    { "exelvision.put_cros", rom_arg, 1, put_cros },
+    { "exelvision.put_exeldisk", rom_arg, 1, put_exeldisk },
+};
 const LibStateDecl states[] = { { "exelvision.frames", frames } };
 
 // ---- the core hooks (core_hooks.h; their meaning is MultiCore's coreapp/src/desc.h, CoreDesc::init and release)
 // init holds the machine, release lets it go. The base's Reset (the task "Reset", machine.cold_reset) is init, the reset-time settings, reset_ms of
 // desc.toml, release. Restart Core (machine.restart) is the cold_start hook when a core has one (this one has none), then init, the ROMs, every
 // setting, reset_ms, release (MultiCore coreapp/src/boot.cc, boot_restart and reload). A start is init, every setting, release, then start. With
-// hooks that do nothing neither entry resets the machine (audit A34). The hold is CTRL b0, which holds the picture's raster and frame counter in
-// reset (exelvision_video.v); the other bits of CTRL stay as they are.
+// hooks that do nothing neither entry resets the machine (audit A34). The hold is CTRL b0, which holds the machine in
+// reset (layer2_exelvision.v m_rst); the other bits of CTRL stay as they are.
 int ctrl_hold(bool on, char *msg, int msglen)
 {
     if (!g_api->io) {
@@ -145,15 +267,13 @@ int ctrl_hold(bool on, char *msg, int msglen)
 int hook_init(char *msg, int msglen) { return ctrl_hold(true, msg, msglen); }
 int hook_release(char *msg, int msglen) { return ctrl_hold(false, msg, msglen); }
 
-// start runs once, after the groups of the api exist and after the base applied every setting at the start (MultiCore coreapp/src/boot.cc
-// boot_apply_settings, run.cc hooks_start), so exelvision.set_system has run by then and this call finds both already in force. It is the place
-// for what a core sets once at its start: a core whose machine has one system and no such setting makes its video_set_system call and sets its
-// raster bit here.
+// start runs once, after the groups of the api exist and after the base applied every setting at the start (MultiCore coreapp/src/boot.cc, run.cc hooks_start). The
+// machine is a PAL one (50 Hz, the TMS3556 has no 525-line mode): the host's outputs run the 50 Hz row whatever System Mode the person left behind. board->video_set_system
+// and nothing else of the host (no io->video_format: that moves sys_clk, the HDMI synthesizer's reference; core-example #8).
 int hook_start(char *, int)
 {
-    const int ix = g_api->settings ? g_api->settings->find("Video system") : -1;
-    if (ix >= 0) {
-        g_api->settings->apply(ix);           // the operation exelvision.set_system with the value in force
+    if (g_api->board) {
+        g_api->board->video_set_system(0);
     }
     return 0;
 }
@@ -165,6 +285,14 @@ const LibExportDecl exports[] = { { "corehooks", 1, &hooks, (uint32_t)offsetof(C
 
 }  // namespace
 
+// A seam for the host test (test_exelvision.cc), which has no dump to feed the check: replaces the SHA-1 a ROM must have (0 the 7020, 1 the 7041). Nothing else calls it.
+extern "C" void exelvision_rom_expect(int which, const char *sha1_hex)
+{
+    if (which == 0 || which == 1) {
+        rom_sha1[which] = sha1_hex;
+    }
+}
+
 extern "C" int exelvision_register(const LibApi *api, LibRecord *out)
 {
     if (api->abi_major != U2A_ABI_MAJOR) {
@@ -172,7 +300,7 @@ extern "C" int exelvision_register(const LibApi *api, LibRecord *out)
     }
     g_api = api;
     out->ops = ops;
-    out->nops = 2;
+    out->nops = 5;
     out->states = states;
     out->nstates = 1;
     out->export_list = exports;

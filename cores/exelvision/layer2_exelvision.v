@@ -264,25 +264,49 @@ module layer2_exelvision (
     output wire signed [23:0] audio_r
 );
 
-    // ---------------------------------------------------------------- the machine: raster, pattern, frame count
+    // ---------------------------------------------------------------- the clock of the machine (T353 D3) and its reset
     // CTRL (0x0A0): b0 reset hold (the app's init hook sets it, its release hook clears it: Reset and Restart Core, app/lib/exelvision.cc), b1 halt.
-    // PICTURE (0x0A2) b1:0: the pattern (the menu's "Test picture", app/desc.toml). VMODE (0x0A1) b0: the 60 Hz raster (below).
     // The halt line is the host's rule: c64_halt_req carries the app's stop (host/top.v: c64_halt_req = machine_ctl[3] | (app_stop & app_pause)),
     // so never OR app_pause (a permission, 1 on the board the whole time) or app_stop into it: the machine would be held from power-on.
-    wire [7:0]  ctrl, vmode, picture;
+    wire [7:0]  ctrl;
     wire        halt = c64_halt_req | mc_halt_s[1] | machine_ctl[1] | ctrl[1];
-    reg         halted_q = 1'b0;
-    always @(posedge cpu_clk) halted_q <= halt;
-    wire [15:0] rgb565;
-    wire        hblank, vblank, dotst, video_rst;
+    wire        clk, pll_locked, rst_pll;
+    exelvision_pll pll (.cpu_clk(cpu_clk), .cpu_rst(cpu_rst), .clk(clk), .locked(pll_locked), .rst(rst_pll));
+    (* ASYNC_REG = "TRUE" *) reg [1:0] hold_s = 2'b11, halt_s = 2'b00;
+    always @(posedge clk) begin hold_s <= {hold_s[0], ctrl[0]}; halt_s <= {halt_s[0], halt}; end
+    wire        m_rst = rst_pll | hold_s[1];
+
+    // ---------------------------------------------------------------- the register block's words to the machine (cpu_clk -> clk) and the answer back
+    wire         x_put, x_busy, x_done, cmd_v, rsp_m_v, rsp_v;
+    wire [7:0]   x_cmd, cmd, rsp_m_d, rsp_d;
+    wire [63:0]  x_data, cmd_d;
+    exelvision_xfer #(.W(72)) xf_cmd (.a_clk(cpu_clk), .a_rst(cpu_rst), .a_put(x_put), .a_data({x_cmd, x_data}), .a_busy(x_busy), .a_done(x_done),
+        .b_clk(clk), .b_valid(cmd_v), .b_data({cmd, cmd_d}));
+    exelvision_xfer #(.W(8)) xf_rsp (.a_clk(clk), .a_rst(1'b0), .a_put(rsp_m_v), .a_data(rsp_m_d), .a_busy(), .a_done(),
+        .b_clk(cpu_clk), .b_valid(rsp_v), .b_data(rsp_d));
+
+    // ---------------------------------------------------------------- the machine
+    wire        dotst, hblank, vblank, led_disco, k7_marcha, ddr_err, m_halted;
+    wire [15:0] rgb565, memo_writes;
     wire [31:0] frames;
-    exelvision_video video (
-        .cpu_clk(cpu_clk), .hold(ctrl[0]), .halt(halted_q), .pattern(picture[1:0]), .mclk(mclk), .mclk_rst(mclk_rst),
-        .rgb565(rgb565), .hblank(hblank), .vblank(vblank), .dotst(dotst), .video_rst(video_rst), .frames(frames)
+    wire signed [15:0] mix;
+    exelvision_machine #(.BASE(32'h02000000)) machine (
+        .clk(clk), .rst(m_rst), .halt(halt_s[1]), .halted(m_halted),
+        .cmd_v(cmd_v), .cmd(cmd), .cmd_d(cmd_d), .rsp_v(rsp_m_v), .rsp_d(rsp_m_d),
+        .c64_keys(c64_keys), .c64_restore(c64_restore), .c64_joy1(c64_joy1), .c64_joy2(c64_joy2),
+        .dotst(dotst), .rgb565(rgb565), .hblank(hblank), .vblank(vblank), .mix(mix),
+        .frames(frames), .led_disco(led_disco), .k7_marcha(k7_marcha), .ddr_err(ddr_err), .memo_writes(memo_writes),
+        .ui_clk(ui_clk), .ui_rst(ui_rst), .c_addr(c_addr), .c_cmd(c_cmd), .c_en(c_en), .c_rdy(c_rdy),
+        .c_wdf_data(c_wdf_data), .c_wdf_mask(c_wdf_mask), .c_wdf_wren(c_wdf_wren), .c_wdf_rdy(c_wdf_rdy),
+        .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid)
     );
-    assign c64_halted = halted_q;
-    assign c64_leds = 5'd0;
-    wire [7:0] status = {6'd0, halted_q, ctrl[0] | cpu_rst};
+    // the host's view of Freeze: the machine's clocks have stopped (two flops back into cpu_clk)
+    (* ASYNC_REG = "TRUE" *) reg [1:0] held_s = 2'b00;
+    always @(posedge cpu_clk) held_s <= {held_s[0], m_halted};
+    assign c64_halted = held_s[1];
+    assign c64_leds = {4'd0, led_disco};
+    // the flash-style indicator of the EXL135 is the one LED the core has; the status byte below is read by the app (agreed over two samples in the register block)
+    wire [7:0] status = {1'b0, k7_marcha, led_disco, 1'b0, ddr_err, pll_locked, m_halted, ctrl[0] | ~pll_locked};
 
     // ---------------------------------------------------------------- the window the app reads (0x101A0000, app/gateware.toml)
     wire [31:0] fb_base, fb_stride;
@@ -292,11 +316,12 @@ module layer2_exelvision (
     // and the ack of its reads is not the app's
     wire        j_re, j_ack, regs_ack;
     wire [16:0] j_addr;
-    exelvision_regs #(.ID(32'h4C455845), .GEOM_LINES(16'd200), .PIX_W(16'd352)) regs (     // ID "EXEL", byte 0 first
+    exelvision_regs #(.ID(32'h4C455845), .GEOM_LINES(16'd288), .PIX_W(16'd384)) regs (     // ID "EXEL", byte 0 first
         .clk(cpu_clk), .we(cw_we), .re(cw_re | j_re), .addr(j_re ? j_addr : cw_addr), .wdata(cw_wdata), .rdata(cw_rdata), .ack(regs_ack), .irq(cw_irq),
         .build(usr_access), .ddr_cal(ddr_cal), .px_we(px_we), .px_re(px_re), .px_rdata(px_rdata),
-        .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip), .ctrl(ctrl), .vmode(vmode), .picture(picture), .status(status), .info(frames),
-        .fb_latest(fb_latest), .fb_seq(fb_seq), .fb_over(fb_over), .fb_base(fb_base), .fb_stride(fb_stride)
+        .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip), .ctrl(ctrl), .status(status), .info(frames), .memo_writes(memo_writes),
+        .fb_latest(fb_latest), .fb_seq(fb_seq), .fb_over(fb_over), .fb_base(fb_base), .fb_stride(fb_stride),
+        .x_put(x_put), .x_cmd(x_cmd), .x_data(x_data), .x_done(x_done), .rsp_v(rsp_v), .rsp_d(rsp_d)
     );
     assign cw_ack = regs_ack & ~j_ack;
     // trxdbg's `trx <off>` (MultiCore tools/trxdbg.sh): the window over JTAG, read only; out with the host's debug master (features without "jtag")
@@ -319,9 +344,10 @@ module layer2_exelvision (
     assign drv_io_nc = 1'b0;
     assign gcr_io_nc = 1'b0;
 
-    // ---------------------------------------------------------------- the picture: four RGB565 buffers in the DDR2 through the port e_*
-    exelvision_pixw #(.COLS(352), .LINES(200)) pixw (
-        .sys_clk(mclk), .sys_rst(video_rst), .dotst(dotst), .rgb565(rgb565), .hblank(hblank), .vblank(vblank),
+    // ---------------------------------------------------------------- the picture: four RGB565 buffers in the DDR2 through the port e_*, 384 x 288 (T353 D9)
+    // The TMS3556 draws 384 x 290 visible lines; the writer takes the first 288 (from the first border line), the last two border lines are dropped.
+    exelvision_pixw #(.COLS(384), .LINES(288)) pixw (
+        .sys_clk(clk), .sys_rst(m_rst), .dotst(dotst), .rgb565(rgb565), .hblank(hblank), .vblank(vblank),
         .quiet(), .frame_tgl(), .latest(fb_latest), .seq(fb_seq), .overruns(fb_over), .lines_out(), .e_acc(), .ui_dbg(),
         .fb_base(fb_base), .fb_stride(fb_stride),
         .ui_clk(ui_clk), .ui_rst(ui_rst), .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy),
@@ -329,32 +355,36 @@ module layer2_exelvision (
     );
 
     // ---------------------------------------------------------------- the raster signal on pix_color / pix_x / pix_y (host wiring, not the machine's)
-    // Colour 0, never stops. It is not the machine's raster (exelvision_dots.v is that) and not tied to the picture. The picture reaches HDMI only through
-    // the frame buffer (exelvision_pixw.v -> DDR2 -> the host's pixel layer), at the HDMI rate of Picture, whatever rate the machine runs at; nothing on HDMI
-    // locks to this raster (the VIC path that does is the C64 cores': top.v passes c64_type 0). What reads it: the A/V port with its standard on Auto
-    // counts the lines per frame of pix_y (av_rgb.v, s60): 288 or more = 50 Hz, fewer = 60 Hz (the menu on the A/V port too); and the pixel layer's still.
-    // It follows VMODE b0 (the app's "Video system", app/lib/exelvision.cc), not vmode_sys: the app sets the System Mode with picture_set_system alone and
-    // writes no C64_VIDEOFORMAT (that moves sys_clk, the HDMI synthesizer's reference: HDMI at 62 Hz or 52 Hz; core-example #8), so vmode_sys stays PAL
-    // and sys_clk at PAL's 31.53 MHz. 60 Hz: 501 x 263 dots of 4 sys_clk = 2004 x 263 = 59.82 Hz, the line av_rgb.v makes for (s60, vmode 0) (HT4 2004);
-    // 50 Hz: 504 x 312 = 2016 x 312 = 50.12 Hz. VMODE is cpu_clk's: two flops into sys_clk. dx is 10 bits, so a longer line (520 dots) is not cut.
-    (* ASYNC_REG = "TRUE" *) reg [1:0] r60_s = 2'b00;
-    always @(posedge sys_clk) r60_s <= {r60_s[0], vmode[0]};
-    wire       r60 = r60_s[1];
+    // Colour 0, never stops. It is not the machine's raster and not tied to the picture. The picture reaches HDMI only through the frame buffer
+    // (exelvision_pixw.v -> DDR2 -> the host's pixel layer), at the HDMI rate of Picture; nothing on HDMI locks to this raster. What reads it: the A/V
+    // port with its standard on Auto counts the lines per frame of pix_y (av_rgb.v, s60): 288 or more = 50 Hz, fewer = 60 Hz; and the pixel layer's still.
+    // The machine is 50 Hz only (the TMS3556 module has no 525-line mode): 504 x 312 dots of 4 sys_clk = 2016 x 312 = 50.12 Hz, every System Mode.
     reg [1:0] dph = 2'd0;
     reg [9:0] dx = 10'd0;
     reg [8:0] dy = 9'd0;
     always @(posedge sys_clk) begin
         dph <= dph + 2'd1;
         if (dph == 2'd3) begin
-            if (dx >= (r60 ? 10'd500 : 10'd503)) begin
+            if (dx >= 10'd503) begin
                 dx <= 10'd0;
-                dy <= (dy >= (r60 ? 9'd262 : 9'd311)) ? 9'd0 : dy + 9'd1;
+                dy <= (dy >= 9'd311) ? 9'd0 : dy + 9'd1;
             end else dx <= dx + 10'd1;
         end
     end
     assign pix_color = 4'd0;
     assign pix_x = dx;
     assign pix_y = dy;
+
+    // ---------------------------------------------------------------- sound: the machine's mix on the host's sample clock (T353 D10)
+    // `mix` changes in clk (29 MHz); the host takes audio_l/audio_r on audio_sample_en (mclk). A value counts when two samples of mclk in a row agree.
+    (* ASYNC_REG = "TRUE" *) reg [15:0] mx_a = 16'd0, mx_b = 16'd0;
+    reg signed [15:0] mx_q = 16'sd0;
+    always @(posedge mclk) begin
+        mx_a <= mix; mx_b <= mx_a;
+        if (mx_a == mx_b) mx_q <= mx_b;
+    end
+    assign audio_l = {mx_q, 8'd0};
+    assign audio_r = {mx_q, 8'd0};
 
     // ---------------------------------------------------------------- a load on every clock port (MultiCore's DDT cores do the same)
     exelvision_clk_load ld_gclk (.clk(c64_gclk));
@@ -393,14 +423,6 @@ module layer2_exelvision (
     assign ap_addr = 16'd0;
     assign ap_req = 1'b0;
     assign ap_wdata = 8'd0;
-    assign audio_l = 24'sd0;
-    assign audio_r = 24'sd0;
-    assign c_addr = 27'd0;
-    assign c_cmd = 3'd0;
-    assign c_en = 1'b0;
-    assign c_wdf_data = 128'd0;
-    assign c_wdf_mask = 16'd0;
-    assign c_wdf_wren = 1'b0;
     assign cart_active = 1'b0;
     assign cram_rdata = 4'd0;
     assign d7ff_data = 8'd0;

@@ -1,31 +1,32 @@
-# Made from the example core's file (cores/example/app/desc.toml). Owned by this core, yours to change; it is not part of the host contract.
-# What this file fixes: a 352 x 200 RGB565 picture ([video] w and h: the frame writer's COLS and LINES, the register block's PIX_W and GEOM_LINES), shown 3 x 3
-# for 1920 x 1080, four buffers at the reset values of FB_BASE and FB_STRIDE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Made from the example core's file (cores/example/app/desc.toml), changed for the Exelvision core (T353). Owned by this core; it is not part of the host contract.
+# What this file fixes: a 384 x 288 RGB565 picture ([video] w and h: the frame writer's COLS and LINES in layer2_exelvision.v, the register block's PIX_W and
+# GEOM_LINES), shown 3 x 3 for 1920 x 1080, four buffers at the reset values of FB_BASE and FB_STRIDE.
 #
-# The description of the Exelvision EXL100 core (record 6 of its .cor, compiled by the SDK's tools/descrec.py): its identity, the library that is its
-# code, the picture, Freeze, the menu. The registers are named as "block.property" of gateware.toml. `bin/menusim --desc app/desc.toml` of the
-# SDK shows the menu on the Mac.
+# The description of the Exelvision core (record 6 of its .cor, compiled by the SDK's tools/descrec.py): its identity, the library that is its code, the picture,
+# Freeze, the ROMs, the keyboard, the menu. The registers are named as "block.property" of gateware.toml. `bin/menusim --desc app/desc.toml` of the SDK shows the
+# menu on the Mac.
 toml_a = "gateware.toml"
 
 [core]
 id = "EXEL"
 name = "Exelvision EXL100"
-title = "Exelvision EXL100"
+title = "Exelvision EXL 100"
 short_title = "EXELVISION"
 folder = "exelvision"
 store = "Exelvision EXL100 Settings"
 min_contract = 1
 reset_ms = 20
 hooks = "exelvision"             # the code of the core is the library exelvision (lib/exelvision.cc): it exports the core hooks
-caps = []                     # no drive, no cartridge, no medium of the core's own: the machine runs from power-up
+caps = []                        # the media of the core's own come with the media step (T353 step E)
 
-# 352 x 200 shown 3 x 3 (1056 x 600), centred on 1920 x 1080; the buffers are the reset values of FB_BASE / FB_STRIDE (cores/exelvision/rtl/exelvision_regs.v)
+# 384 x 288 shown 3 x 3 (1152 x 864), centred on 1920 x 1080; the buffers are the reset values of FB_BASE / FB_STRIDE (rtl/exelvision_regs.v)
 [video]
-w = 352
-h = 200
+w = 384
+h = 288
 scale = 3
-x0 = 432
-y0 = 240
+x0 = 384
+y0 = 108
 fb_base = "video.fb_base.reset"
 fb_stride = "video.fb_stride.reset"
 nbuf = 4
@@ -39,31 +40,103 @@ reg_status = "machine.status"
 mask = 0x02
 timeout_ms = 200
 
-# ---- the one page of the core: the test picture (PICTURE b1:0, cores/exelvision/rtl/exelvision_video.v); it changes at once. A reg_bind register is written
-# whole, from the settings bound to it, so PICTURE holds nothing else (the reset hold is in CTRL, the 60 Hz raster in VMODE)
-[[core_setting]]
-key = "Test picture"
-group = "video"
-values = ["Colour bars", "Grid", "Gradient", "Checkerboard"]
-when = "live"
-reg_bind = { reg = "machine.picture", shift = 0, mask = 3 }
+# ---- the ROMs the person supplies (T353 D8): nothing of a third party is in the repository, the .cor or a release. The machine does not start without the first two; the
+# menu names a file that is missing, and a file of the wrong size or content is refused with the SHA-1 the machine expects (the put operations, lib/exelvision.cc).
+# The MAME names come first, the names of the DCexel and TOSEC files the source core lists after them.
+[[rom]]
+role = "EXL 100 main CPU (TMS7020 internal ROM)"
+names = ["exl100in.bin", "exl100in.rom", "tms7020.rom"]
+sizes = [2048]
+required = true
+put_op = "exelvision.put_7020"
 
-# ---- the System Mode of the host's outputs (HDMI and the A/V port) and the raster that goes with it: the operation exelvision.set_system
-# (lib/exelvision.cc) asks the host for the 50 or 60 Hz HDMI row (picture_set_system) and sets VMODE b0 (the 60 Hz raster, layer2_exelvision.v).
-# The value is the System Mode: 0 PAL, 1 NTSC, 2 PAL-60. The base applies it at every start, before the start hook (core-example #8).
+[[rom]]
+role = "EXL 100 I/O CPU (TMS7041 internal ROM)"
+names = ["exl100_7041.bin", "exl100_7041.rom", "tms7041.rom"]
+sizes = [4096]
+required = true
+put_op = "exelvision.put_7041"
+
+[[rom]]
+role = "Exelmemoire CROS (8 KB, optional)"
+names = ["exelmemoire.rom", "exelmemoire.bin", "cros.bin"]
+sizes = [8192]
+put_op = "exelvision.put_cros"
+
+[[rom]]
+role = "EXL135 disk boot ROM (8 KB, optional)"
+names = ["exeldisk.rom", "exeldisk.bin"]
+sizes = [8192]
+put_op = "exelvision.put_exeldisk"
+
+# ---- settings. A reg_bind register is written whole, from the settings bound to it (every bit that is no setting is 0): flags0 and flags1 hold nothing else.
 [[core_setting]]
-key = "Video system"
-group = "video"
-values = ["PAL (50 Hz)", "NTSC (60 Hz)", "PAL-60 (60 Hz)"]
+key = "Exelmemoire"
+values = ["Off", "On"]
+default = 0
+when = "reset"
+reg_bind = { reg = "cfg.flags0", shift = 1, mask = 1, bytes = [0, 1] }
+
+[[core_setting]]
+key = "Speech chip"
+values = ["On", "Off"]
+default = 0
 when = "live"
-apply = "exelvision.set_system"
+reg_bind = { reg = "cfg.flags0", shift = 4, mask = 1, bytes = [1, 0] }
+
+[[core_setting]]
+key = "Tape sound"
+group = "audio"
+values = ["On", "Off"]
+default = 0
+when = "live"
+reg_bind = { reg = "cfg.flags0", shift = 5, mask = 1, bytes = [1, 0] }
+
+[[core_setting]]
+key = "Orange joystick"
+group = "input"
+values = ["Port 1", "Port 2"]
+default = 0
+when = "live"
+reg_bind = { reg = "cfg.flags0", shift = 6, mask = 1, bytes = [0, 1] }
+
+[[core_setting]]
+key = "USB keyboard"
+group = "input"
+values = ["AZERTY (by label)", "By position"]
+default = 0
+when = "live"
+reg_bind = { reg = "cfg.flags1", shift = 4, mask = 1, bytes = [0, 1] }
+
+# ---- the keyboard: the USB keyboard as key events (rtl/exelvision_usbmap.v turns usage and modifiers into the EXL's key). The code of a key is its HID usage, 0xFF none; the
+# eight modifier bits are the codes 120 to 127.
+[rawkeys]
+reg = "keys.rawkey"
+caps_usage = 255
+caps_code = 0
+hid = [
+  0xFF, 0xFF, 0xFF, 0xFF, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+  0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F,
+  0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
+  0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x4A, 0xFF, 0x4C, 0xFF, 0xFF, 0x4F,
+  0x50, 0x51, 0x52, 0xFF, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F,
+  0x60, 0x61, 0x62, 0x63, 0x64, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+]
+mod = [120, 121, 122, 123, 124, 125, 126, 127]
 
 # ---- tasks
-[[task]]
-label = "Save picture to file"
-op = "exelvision.save"
-
 [[task]]
 label = "Reset"
 op = "machine.cold_reset"
 closes_menu = true
+
+[[task]]
+label = "Reload ROMs, reset"
+op = "machine.reload_roms"
+closes_menu = true
+
+[[task]]
+label = "Save picture to file"
+op = "exelvision.save"
