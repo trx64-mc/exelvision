@@ -140,6 +140,10 @@ op = "machine.reload_roms"
 closes_menu = true
 
 [[task]]
+label = "C64 key table"
+op = "exelvision.keytable"
+
+[[task]]
 label = "Save picture to file"
 op = "exelvision.save"
 

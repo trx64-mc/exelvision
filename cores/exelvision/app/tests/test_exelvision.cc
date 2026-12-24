@@ -13,6 +13,7 @@
 //   L5  the CROS goes through the loader, the EXL135 boot ROM into the DDR2 window at 0x12000 of the machine's window
 //   L6  a timeout of the machine (STATUS b4) is reported to the person
 //   L7  a base of another major is refused
+//   K1  the menu's table of the C64 keys is the generator's text
 //   M1  the cartridge: sizes 8192, 16384, 32256 and 32768 load at the start of the slot (32256 bytes at most) with the rest FF, the machine is held while the bytes go in and
 //       let go afterwards; another size and a missing file are refused, nothing is loaded; ejecting fills the slot with FF; the state names the file
 //   M2  the tape: the file goes into the tape window of the DDR2 (0x80000), cfg.tape_len holds its length, the deck rewinds; too long and empty are refused; eject sets length 0
@@ -98,6 +99,8 @@ static void fs_close(SvcFile *) {}
 static bool fs_save(const char *p, const void *b, uint32_t n) { fput(p, (const uint8_t *)b, n); saves++; return true; }
 static bool ctx_core_folder(const char *, char *out, int n) { snprintf(out, (size_t)n, "/usb0/cores/exelvision"); return true; }
 
+static char dlg_title[80], dlg_text[2048];
+static void dlg_message(const char *t, const char *x) { snprintf(dlg_title, sizeof dlg_title, "%s", t); snprintf(dlg_text, sizeof dlg_text, "%s", x); }
 static LibRecord rec;
 static int call(const char *name, const uint8_t *data, uint32_t n, char *msg, int msglen);
 static int call_path(const char *name, const char *path, char *msg, int msglen)
@@ -155,11 +158,13 @@ int main()
     SvcBoard board;
     SvcFs fs;
     SvcCtx ctx;
+    SvcDlg dlg;
     LibApi api;
     memset(&io, 0, sizeof io);
     memset(&board, 0, sizeof board);
     memset(&fs, 0, sizeof fs);
     memset(&ctx, 0, sizeof ctx);
+    memset(&dlg, 0, sizeof dlg);
     memset(&api, 0, sizeof api);
     memset(&rec, 0, sizeof rec);
     io.size = sizeof io;
@@ -178,6 +183,9 @@ int main()
     ctx.core_folder = ctx_core_folder;
     api.fs = &fs;
     api.ctx = &ctx;
+    dlg.size = sizeof dlg;
+    dlg.message = dlg_message;
+    api.dlg = &dlg;
     api.io = &io;
     api.board = &board;
 
@@ -190,7 +198,7 @@ int main()
             found += strcmp(rec.ops[i].name, w) == 0;
         }
     }
-    CHECK(rec.nops == 12 && found == 5);
+    CHECK(rec.nops == 13 && found == 5);
     CHECK(rec.nstates == 4 && strcmp(rec.states[0].name, "exelvision.frames") == 0);
     CHECK(rec.nexport_list == 1 && strcmp(rec.export_list[0].name, "corehooks") == 0 && rec.export_list[0].major == 1);
     const CoreHooks *h = (const CoreHooks *)rec.export_list[0].table;
@@ -329,6 +337,9 @@ int main()
     regs[off(DRV_cfg_flags0_ADDR)] = 0x02;
     call0("exelvision.poll", msg, sizeof msg);
     CHECK(memcmp(memo_ram, mf->data, 16384) == 0);
+
+    // K1 (S6): the menu's table of the C64 keys comes from the generator's table
+    CHECK(call0("exelvision.keytable", msg, sizeof msg) == OPE_OK && strstr(dlg_text, "RUN/STOP    -> ESC") && strstr(dlg_text, "C=          -> FCT") && strstr(dlg_text, "SHIFT: LEFT"));
 
     // L7
     api.abi_major = U2A_ABI_MAJOR + 1;

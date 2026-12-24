@@ -448,6 +448,19 @@ const char *memo_state(CoreCtx *)
     return g_memo;
 }
 
+// The table of the C64 keys (T353 S6): the text is generated from the same table as the gateware's (tools/gen_keymaps.py), shown in the base's message box
+const char key_table_text[] =
+#include "keytable.inc"
+;
+int keytable(CoreCtx *, const OpArgs &, OpOut &o)
+{
+    if (!g_api->dlg || !g_api->dlg->message) {
+        return fail(o, "No dialog service");
+    }
+    g_api->dlg->message("C64 keys on the EXL 100", key_table_text);
+    return OPE_OK;
+}
+
 const char *frames(CoreCtx *)
 {
     int p = 0;
@@ -470,6 +483,7 @@ const LibOpDecl ops[] = {
     { "exelvision.tape_play", nullptr, 0, tape_play },
     { "exelvision.tape_rewind", nullptr, 0, tape_rewind },
     { "exelvision.poll", nullptr, 0, poll },
+    { "exelvision.keytable", nullptr, 0, keytable },
 };
 const LibStateDecl states[] = { { "exelvision.frames", frames }, { "exelvision.cart", cart_state }, { "exelvision.tape", tape_state }, { "exelvision.memo", memo_state } };
 
@@ -530,7 +544,7 @@ extern "C" int exelvision_register(const LibApi *api, LibRecord *out)
     }
     g_api = api;
     out->ops = ops;
-    out->nops = 12;
+    out->nops = 13;
     out->states = states;
     out->nstates = 4;
     out->export_list = exports;
