@@ -1,17 +1,23 @@
+`ifdef EXT
+`define EXT_OR_HYB
+`endif
+`ifdef HYB
+`define EXT_OR_HYB
+`endif
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bench of the machine alone (rtl/exl100/exl100.v as it is built, MEM_EXT = 0, no speech chip): both TMS7000 with the own test programs of
 // mkrom.py (no third-party ROM), the mailbox, the TAL004 decode, the SRAM, the TMS3556 programmed by the 7020, and one whole picture
 // compared with a reference made here from the VRAM contents. Model after shaeon/exl100's test/tb_sistema.sv.
 // Run: sim/machine/run.sh
 `timescale 1ns / 1ps
-// -DEXT: the cartridge is in a model of the DDR2 behind rtl/exelvision_ddr.v (MEM_EXT = 1); without it in the machine's block RAM (loaded by ld_*).
+// -DHYB: the build of the core (cartridge, Exelmemoire and CROS in block RAM, hub present). -DEXT: the cartridge is in a model of the DDR2 behind rtl/exelvision_ddr.v (MEM_EXT = 1); without it in the machine's block RAM (loaded by ld_*).
 module tb_machine;
     localparam integer CLK_HZ = 29000000;
     reg clk = 1'b0;
     reg reset_n = 1'b0;
     always #17.241 clk = ~clk;                                  // 29.0 MHz
     wire cen_cpu, cen_pix;
-    exelvision_clken #(.CLK_HZ(CLK_HZ)) cen (.clk(clk), .rst(!reset_n), .cen_pix(cen_pix), .cen_cpu(cen_cpu));
+    exelvision_clken #(.CLK_HZ(CLK_HZ)) cen (.clk(clk), .rst(!reset_n), .hold(1'b0), .cen_pix(cen_pix), .cen_cpu(cen_cpu));
 
     reg        ld_wr = 1'b0;
     reg [1:0]  ld_sel = 2'd0;
@@ -24,14 +30,17 @@ module tb_machine;
     wire signed [13:0] voz;
     wire [7:0] sp_data; wire sp_ws_n, sp_rs_n;
 
-    `ifdef EXT
-    localparam integer MEXT = 1;
+`ifdef HYB
+    // the core's build (T353 D4): the cartridge, the Exelmemoire and the CROS in block RAM, the rest of the external memory behind the hub
+    localparam integer MEXT = 1, CEXT = 0, XEXT = 0;
+`elsif EXT
+    localparam integer MEXT = 1, CEXT = 1, XEXT = 1;
 `else
-    localparam integer MEXT = 0;
+    localparam integer MEXT = 0, CEXT = 0, XEXT = 0;
 `endif
     wire        mem_req, mem_we, mem_ack, k7_mem_rd, k7_mem_ack, vsm_rd, vsm_ack;
     wire [18:0] mem_addr; wire [7:0] mem_din, mem_q, k7_mem_q, vsm_q; wire [16:0] k7_mem_addr; wire [13:0] vsm_addr;
-    exl100 #(.CLK_HZ(CLK_HZ), .VOZ(0), .MEM_EXT(MEXT)) dut (
+    exl100 #(.CLK_HZ(CLK_HZ), .VOZ(0), .MEM_EXT(MEXT), .CART_EXT(CEXT), .MEMO_EXT(XEXT)) dut (
         .clk(clk), .cen_cpu(cen_cpu), .cen_pix(cen_pix), .reset_n(reset_n),
         .ld_wr(ld_wr), .ld_sel(ld_sel), .ld_addr(ld_addr), .ld_data(ld_data),
         .canal_kb(6'd63), .canal_joy1(6'd63), .cas_in(1'b0), .cas_out(cas_out),
@@ -51,7 +60,7 @@ module tb_machine;
         .k7_mem_rd(k7_mem_rd), .k7_mem_addr(k7_mem_addr), .k7_mem_q(k7_mem_q), .k7_mem_ack(k7_mem_ack),
         .dbg_pc20(pc20), .dbg_pc41(pc41), .dbg_wx_wr(wx_wr));
 
-`ifdef EXT
+`ifdef EXT_OR_HYB
     // ---- the host's port c_* (ui_clk 100 MHz) as a model: ready whenever c_en is up, a read answers after 12 clocks with the 16-byte line
     reg ui_clk = 1'b0; always #5 ui_clk = ~ui_clk;
     wire [26:0] c_addr; wire [2:0] c_cmd; wire c_en, c_wdf_wren; wire [127:0] c_wdf_data; wire [15:0] c_wdf_mask;
@@ -157,7 +166,9 @@ module tb_machine;
         $display("fill done after %0d clk = %0.1f ms of machine time", t, t * 1000.0 / CLK_HZ);
         if (dut.sram[5] !== 8'hD5) begin $display("FAIL: the 7020 program did not finish (SRAM C002..C005 = %02x %02x %02x %02x)", dut.sram[2], dut.sram[3], dut.sram[4], dut.sram[5]); errors = errors + 1; end
         else if (dut.sram[2] !== 8'h99 || dut.sram[3] !== 8'hC3 || dut.sram[4] !== 8'h3C) begin $display("FAIL: cartridge run: C002..C004 = %02x %02x %02x, expected 99 C3 3C", dut.sram[2], dut.sram[3], dut.sram[4]); errors = errors + 1; end
-`ifdef EXT
+`ifdef HYB
+        else $display("PASS cartridge from block RAM with the rest of the memory behind the hub (hybrid build): no DDR2 read (%0d line reads)", nreads);
+`elsif EXT
         else $display("PASS cartridge from the DDR2 model: code fetched and a data byte read through exelvision_ddr (%0d line reads)", nreads);
 `else
         else $display("PASS cartridge from block RAM: code fetched and a data byte read");

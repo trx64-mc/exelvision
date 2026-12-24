@@ -13,8 +13,8 @@ r="$core/rtl"
 files=("$here/tb_machine.sv" "$r/exelvision_clken.v" "$r/exelvision_ddr.v" "$r/exl100/exl100.v" "$r/exl100/tms7000.v" "$r/exl100/tms3556.v" "$r/exl100/exl_ir_tx.v"
     "$r/exl100/exl135.v" "$r/exl100/fdc1772.v" "$r/exl100/floppy.v" "$r/exl100/exl_k7.v" "$r/exl100/exl_modem.v" "$r/exl100/exl_raton.v"
     "$r/exl100/exl_uart_tx.v" "$r/exl100/exl_vsm.v")
-for variant in bram ddr; do
-    def=(); [[ $variant == ddr ]] && def=(-DEXT)
+for variant in bram ddr hyb; do
+    def=(); [[ $variant == ddr ]] && def=(-DEXT); [[ $variant == hyb ]] && def=(-DHYB)
     echo "== cartridge in $variant"
     verilator --binary --timing -Wno-fatal -Wno-lint -Wno-WIDTH -Wno-TIMESCALEMOD --public-flat-rw ${def[@]+"${def[@]}"} --Mdir "$b/obj_$variant" --top-module tb_machine \
         "${files[@]}" >"$b/build_$variant.log" 2>&1 || { tail -30 "$b/build_$variant.log"; exit 1; }

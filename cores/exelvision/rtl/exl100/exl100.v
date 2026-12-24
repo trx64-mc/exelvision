@@ -30,6 +30,8 @@ module exl100 #(
     parameter VOZROM_INIT = "",     // .hex de la ROM de voz del Exeltel (TMS6100, 16K)
     parameter SIS_INIT   = "",      // .hex de la ROM de sistema del Exeltel/Amper (64K)
     parameter MEM_EXT    = 0,       // 1: cartucho, EXL135 y cinta en memoria externa (SDRAM)
+    parameter CART_EXT   = MEM_EXT, // 0: el cartucho en la RAM de bloque aunque MEM_EXT sea 1 (T353 D4)
+    parameter MEMO_EXT   = MEM_EXT, // 0: Exelmemoire (RAM y CROS) en la RAM de bloque aunque MEM_EXT sea 1 (T353 D4)
     parameter VOZ        = 1        // 1: TMS5220 (rtl/TMS5220.vhd); 0: sustituto sin sonido
 ) (
     input  wire        clk,
@@ -424,7 +426,7 @@ always @(posedge clk) begin
 end
 
 always @(posedge clk) begin
-    if (MEM_EXT == 0 && ld_wr && ld_sel == 2'd2) cart[ld_addr] <= ld_data;
+    if (CART_EXT == 0 && ld_wr && ld_sel == 2'd2) cart[ld_addr] <= ld_data;
     cart_q <= cart[cart_addr];
     if (cen_cpu && wr20 && es_sram) sram[a20[10:0]] <= do20;
     sram_q <= sram[a20[10:0]];
@@ -488,19 +490,19 @@ wire [12:0] cros_a = a20[12:0] - 13'h1000;                                     /
 // no_rw_check: el valor leido en el mismo ciclo que se escribe esa direccion
 // no importa. Sin el, el M10K de Cyclone V (MiSTer) no da "dato antiguo" en
 // doble puerto verdadero y Quartus la hacia con biestables (131.000).
-(* ramstyle = "no_rw_check" *) reg  [7:0]  mram [0:16383];
+(* ram_style = "block" *) reg  [7:0]  mram [0:16383];
 reg  [7:0]  cros [0:8191];
 initial if (CROS_INIT != "") $readmemh(CROS_INIT, cros);
 reg  [7:0]  mram_q, cros_q;
 always @(posedge clk) begin
-    if (cros_wr && MEM_EXT == 0) cros[ld_addr[12:0]] <= ld_data;
+    if (cros_wr && MEMO_EXT == 0) cros[ld_addr[12:0]] <= ld_data;
     mram_q <= mram[a20[13:0]];
     cros_q <= cros[cros_a];
-    if (MEM_EXT == 0 && cen_cpu && wr20 && es_mram) mram[a20[13:0]] <= do20;
+    if (MEMO_EXT == 0 && cen_cpu && wr20 && es_mram) mram[a20[13:0]] <= do20;
 end
 // segundo puerto: lo usa la copia a/desde la SD
 always @(posedge clk) begin
-    if (MEM_EXT == 0 && mram2_we) mram[mram2_addr] <= mram2_din;
+    if (MEMO_EXT == 0 && mram2_we) mram[mram2_addr] <= mram2_din;
     mram2_q <= mram[mram2_addr];
 end
 assign memo_cpu_wr   = cen_cpu && wr20 && es_mram && rdy20;
@@ -511,17 +513,19 @@ assign memo_cpu_addr = a20[13:0];
 // la CPU se detiene (rdy) hasta que llega el dato. 'servido' evita repetir
 // la peticion mientras el 7020 sigue con el mismo acceso.
 //----------------------------------------------------------------------------
-wire ext_cart = es_cart && (exeltel ? (xt_sis || xt_cart) && !wr20 : cart_visible) && !disco_sel;   // la ROM no se escribe
-wire ext_memo = memo_hit && !(disco_ext_hit && !wr20);
-wire ext_hit  = (MEM_EXT != 0) && (rd20 || wr20) && (disco_ext_hit || ext_cart || ext_memo);
+// la ROM del cartucho ni la del sistema se escriben. CART_EXT y MEMO_EXT sacan el cartucho y la Exelmemoire de la memoria externa
+wire ext_sis  = (MEM_EXT != 0) && es_cart && exeltel && xt_sis && !wr20 && !disco_sel;
+wire ext_cart = (CART_EXT != 0) && es_cart && (exeltel ? (xt_cart && !xt_sis) : cart_visible) && !wr20 && !disco_sel;
+wire ext_memo = (MEMO_EXT != 0) && memo_hit && !(disco_ext_hit && !wr20);
+wire ext_hit  = (rd20 || wr20) && (((MEM_EXT != 0) && disco_ext_hit) || ext_sis || ext_cart || ext_memo);
 reg  servido;
 assign rdy20    = !(ext_hit && !servido);
 assign mem_req  = ext_hit && !servido;
 assign mem_we   = wr20;
 // 00000 cartucho, 08000 EXL135, 18000 RAM Exelmemoire, 1C000 ROM CROS, 20000 cinta,
 // 40000 ROM de sistema del Exeltel
-assign mem_addr = (memo_hit && es_mram) ? 19'h18000 + {5'd0, a20[13:0]} :
-                  (memo_hit && es_cros) ? 19'h1C000 + {6'd0, cros_a} :
+assign mem_addr = (MEMO_EXT != 0 && memo_hit && es_mram) ? 19'h18000 + {5'd0, a20[13:0]} :
+                  (MEMO_EXT != 0 && memo_hit && es_cros) ? 19'h1C000 + {6'd0, cros_a} :
                   disco_ext_hit ? 19'h08000 + {3'b000, disco_ext_addr} :
                   (exeltel && xt_sis) ? 19'h40000 + {3'b000, sis_addr} : {4'b0000, cart_addr};
 assign mem_din  = do20;
@@ -533,10 +537,10 @@ end
 
 // lectura del bus del 7020 (el dato tiene que estar antes del siguiente cen)
 always @(*) begin
-    if (memo_hit) di20 = (MEM_EXT != 0) ? ext_q : es_mram ? mram_q : cros_q;
+    if (memo_hit) di20 = (MEMO_EXT != 0 || (disco_ext_hit && !wr20)) ? ext_q : es_mram ? mram_q : cros_q;
     else if (disco_sel) di20 = disco_q;
-    else if (es_cart && exeltel) di20 = (xt_sis || xt_cart) ? ((MEM_EXT != 0) ? ext_q : xt_sis ? sis_q : cart_q) : 8'hFF;
-    else if (es_cart) di20 = !cart_visible ? 8'hFF : (MEM_EXT != 0) ? ext_q : cart_q;
+    else if (es_cart && exeltel) di20 = xt_sis ? ((MEM_EXT != 0) ? ext_q : sis_q) : xt_cart ? ((CART_EXT != 0) ? ext_q : cart_q) : 8'hFF;
+    else if (es_cart) di20 = !cart_visible ? 8'hFF : (CART_EXT != 0) ? ext_q : cart_q;
     else if (es_sram) di20 = sram_q;
     else case (a20)
         16'h0124: di20 = vdp_rd;

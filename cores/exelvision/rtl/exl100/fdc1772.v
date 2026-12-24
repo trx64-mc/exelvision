@@ -19,12 +19,18 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 
-module fdc1772 (
+module fdc1772 #(
+	parameter CLK_EN           = 16'd8000, // in kHz
+	parameter FD_NUM           = 2,    // number of supported floppies
+	parameter MODEL            = 2,    // 0 - wd1770, 1 - fd1771, 2 - wd1772, 3 = wd1773/fd1793
+	parameter EXT_MOTOR        = 1'b0, // != 0 if motor is controlled externally by floppy_motor
+	parameter INVERT_HEAD_RA   = 1'b0  // != 0 - invert head in READ_ADDRESS reply
+) (
 	input            clkcpu, // system cpu clock.
 	input            clk8m_en,
 
 	// external set signals
-	input      [W:0] floppy_drive,
+	input      [FD_NUM-1:0] floppy_drive,
 	input            floppy_side, 
 	input            floppy_reset,
 	output           floppy_step,
@@ -43,13 +49,13 @@ module fdc1772 (
 
 	// place any signals that need to be passed up to the top after here.
 	input      [2:0] img_type,
-	input      [W:0] img_mounted, // signaling that new image has been mounted
-	input      [W:0] img_wp,      // write protect
+	input      [FD_NUM-1:0] img_mounted, // signaling that new image has been mounted
+	input      [FD_NUM-1:0] img_wp,      // write protect
 	input            img_ds,      // double-sided image (for BBC Micro only)
 	input     [31:0] img_size,    // size of image in bytes
 	output reg[31:0] sd_lba,
-	output reg [W:0] sd_rd,
-	output reg [W:0] sd_wr,
+	output reg [FD_NUM-1:0] sd_rd,
+	output reg [FD_NUM-1:0] sd_wr,
 	input            sd_ack,
 	input      [8:0] sd_buff_addr,
 	input      [7:0] sd_dout,
@@ -58,11 +64,6 @@ module fdc1772 (
 );
 
 
-parameter CLK_EN           = 16'd8000; // in kHz
-parameter FD_NUM           = 2;    // number of supported floppies
-parameter MODEL            = 2;    // 0 - wd1770, 1 - fd1771, 2 - wd1772, 3 = wd1773/fd1793
-parameter EXT_MOTOR        = 1'b0; // != 0 if motor is controlled externally by floppy_motor
-parameter INVERT_HEAD_RA   = 1'b0; // != 0 - invert head in READ_ADDRESS reply
 
 localparam IMG_ARCHIE      = 0;
 localparam IMG_ST          = 1;
