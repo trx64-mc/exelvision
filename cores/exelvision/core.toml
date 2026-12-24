@@ -1,0 +1,16 @@
+# The Exelvision EXL100 core: a test picture on HDMI and the A/V port, its own app, network and USB/SD through the base, no drive.
+# One flat table: the large-core build (tools/build.sh reads features, defs, rtl, vhdl2008, include_dirs, data_files), the pack
+# (tools/pack_core.sh reads name, version, short, icon, install_dir, install_stage).
+id           = "exelvision"
+name         = "Exelvision EXL100"                 # the .cor manifest's name; app/desc.toml [core] name is the same text
+short        = "EXEL"
+version      = "0.1.0"
+experimental = true
+# the files the gateware reads besides this core's own: the rows of stage.toml (stage path = file of this repository; the build stages each
+# into build/exelvision/stage/). Only the files stage.toml and this table name are built.
+# the host's build switches: features = the host blocks besides the core (uci, jtag, streams), defs = Verilog defines for the whole design.
+features     = "jtag"
+defs         = ""
+# the core's own RTL besides layer2_exelvision.v, read in this order by the build
+rtl          = ["rtl/exelvision_regs.v", "rtl/exelvision_pixw.v", "rtl/exelvision_dots.v", "rtl/exelvision_clk_load.v", "rtl/exelvision_video.v", "rtl/exelvision_jrd.v"]
+icon         = "logo/icon.rgb565"
