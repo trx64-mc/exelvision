@@ -4,6 +4,7 @@
 // compared with a reference made here from the VRAM contents. Model after shaeon/exl100's test/tb_sistema.sv.
 // Run: sim/machine/run.sh
 `timescale 1ns / 1ps
+// -DEXT: the cartridge is in a model of the DDR2 behind rtl/exelvision_ddr.v (MEM_EXT = 1); without it in the machine's block RAM (loaded by ld_*).
 module tb_machine;
     localparam integer CLK_HZ = 29000000;
     reg clk = 1'b0;
@@ -23,7 +24,14 @@ module tb_machine;
     wire signed [13:0] voz;
     wire [7:0] sp_data; wire sp_ws_n, sp_rs_n;
 
-    exl100 #(.CLK_HZ(CLK_HZ), .VOZ(0), .MEM_EXT(0)) dut (
+    `ifdef EXT
+    localparam integer MEXT = 1;
+`else
+    localparam integer MEXT = 0;
+`endif
+    wire        mem_req, mem_we, mem_ack, k7_mem_rd, k7_mem_ack, vsm_rd, vsm_ack;
+    wire [18:0] mem_addr; wire [7:0] mem_din, mem_q, k7_mem_q, vsm_q; wire [16:0] k7_mem_addr; wire [13:0] vsm_addr;
+    exl100 #(.CLK_HZ(CLK_HZ), .VOZ(0), .MEM_EXT(MEXT)) dut (
         .clk(clk), .cen_cpu(cen_cpu), .cen_pix(cen_pix), .reset_n(reset_n),
         .ld_wr(ld_wr), .ld_sel(ld_sel), .ld_addr(ld_addr), .ld_data(ld_data),
         .canal_kb(6'd63), .canal_joy1(6'd63), .cas_in(1'b0), .cas_out(cas_out),
@@ -33,16 +41,52 @@ module tb_machine;
         .exeltel(1'b0), .xt_wr(1'b0), .xt_sel(2'd0), .xt_addr(16'd0),
         .memoire_activa(1'b0), .cros_wr(1'b0), .xt_cartucho(1'b0), .memo_cpu_wr(), .memo_cpu_addr(),
         .mram2_addr(14'd0), .mram2_we(1'b0), .mram2_din(8'd0), .mram2_q(),
-        .vozrom_wr(1'b0), .vozrom_addr(14'd0), .vsm_mem_rd(), .vsm_mem_addr(), .vsm_mem_q(8'd0), .vsm_mem_ack(1'b0),
+        .vozrom_wr(1'b0), .vozrom_addr(14'd0), .vsm_mem_rd(vsm_rd), .vsm_mem_addr(vsm_addr), .vsm_mem_q(vsm_q), .vsm_mem_ack(vsm_ack),
         .raton_activo(1'b0), .ps2_raton_stb(1'b0), .ps2_raton_x(9'd0), .ps2_raton_y(9'd0), .ps2_raton_bot(2'd0),
         .modem_txd(), .modem_rxd(1'b1), .modem_portadora(1'b0), .modem_descolgado(), .modem_vel(2'd0),
         .prn_txd(), .prn_cts(1'b1),
         .disco_activo(1'b0), .img_mounted(2'd0), .img_size(32'd0), .img_wp(1'b0), .sd_lba(), .sd_rd(), .sd_wr(), .sd_ack(1'b0),
         .sd_buff_addr(9'd0), .sd_dout(8'd0), .sd_din(), .sd_dout_strobe(1'b0), .led_disco(),
-        .mem_req(), .mem_we(), .mem_addr(), .mem_din(), .mem_q(8'd0), .mem_ack(1'b0),
-        .k7_mem_rd(), .k7_mem_addr(), .k7_mem_q(8'd0), .k7_mem_ack(1'b0),
+        .mem_req(mem_req), .mem_we(mem_we), .mem_addr(mem_addr), .mem_din(mem_din), .mem_q(mem_q), .mem_ack(mem_ack),
+        .k7_mem_rd(k7_mem_rd), .k7_mem_addr(k7_mem_addr), .k7_mem_q(k7_mem_q), .k7_mem_ack(k7_mem_ack),
         .dbg_pc20(pc20), .dbg_pc41(pc41), .dbg_wx_wr(wx_wr));
 
+`ifdef EXT
+    // ---- the host's port c_* (ui_clk 100 MHz) as a model: ready whenever c_en is up, a read answers after 12 clocks with the 16-byte line
+    reg ui_clk = 1'b0; always #5 ui_clk = ~ui_clk;
+    wire [26:0] c_addr; wire [2:0] c_cmd; wire c_en, c_wdf_wren; wire [127:0] c_wdf_data; wire [15:0] c_wdf_mask;
+    reg [127:0] c_rd_data = 128'd0; reg c_rd_valid = 1'b0;
+    reg [7:0] ddr [0:(1<<20)-1];                        // the window: byte offset from BASE
+    integer rdelay = 0, nreads = 0, nwrites = 0; reg [22:0] rline;
+    wire [31:0] c_byte = {c_addr, 1'b0} - 32'h02000000;
+    exelvision_ddr #(.BASE(32'h02000000)) hub (.clk(clk), .rst(!reset_n),
+        .mem_req(mem_req), .mem_we(mem_we), .mem_addr(mem_addr), .mem_din(mem_din), .mem_q(mem_q), .mem_ack(mem_ack),
+        .k7_rd(k7_mem_rd), .k7_addr(k7_mem_addr), .k7_q(k7_mem_q), .k7_ack(k7_mem_ack),
+        .vsm_rd(vsm_rd), .vsm_addr(vsm_addr), .vsm_q(vsm_q), .vsm_ack(vsm_ack), .err(),
+        .ui_clk(ui_clk), .ui_rst(1'b0), .c_addr(c_addr), .c_cmd(c_cmd), .c_en(c_en), .c_rdy(c_en),
+        .c_wdf_data(c_wdf_data), .c_wdf_mask(c_wdf_mask), .c_wdf_wren(c_wdf_wren), .c_wdf_rdy(c_en),
+        .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid));
+    integer q;
+    always @(posedge ui_clk) begin
+        c_rd_valid <= 1'b0;
+        if (c_en) begin
+            if (c_cmd == 3'b000) begin
+                for (q = 0; q < 16; q = q + 1) if (!c_wdf_mask[q]) ddr[c_byte + q] <= c_wdf_data[8*q +: 8];
+                nwrites = nwrites + 1;
+            end else begin rdelay <= 12; rline <= c_byte[26:4]; nreads = nreads + 1; end
+        end
+        if (rdelay != 0) begin
+            rdelay <= rdelay - 1;
+            if (rdelay == 1) begin
+                for (q = 0; q < 16; q = q + 1) c_rd_data[8*q +: 8] <= ddr[{rline, 4'd0} + q];
+                c_rd_valid <= 1'b1;
+            end
+        end
+    end
+`else
+    assign mem_q = 8'hFF; assign mem_ack = 1'b0; assign k7_mem_q = 8'hFF; assign k7_mem_ack = 1'b0; assign vsm_q = 8'hFF; assign vsm_ack = 1'b0;
+`endif
+    reg [7:0] cart [0:32255];
     reg [7:0] rom20 [0:2047];
     reg [7:0] rom41 [0:4095];
     integer i, errors = 0;
@@ -95,16 +139,29 @@ module tb_machine;
     initial begin
         $readmemh("rom20.hex", rom20);
         $readmemh("rom41.hex", rom41);
+        $readmemh("cart.hex", cart);
         repeat (20) @(posedge clk);
         load(2'd0, 2048, 0);
         load(2'd1, 4096, 1);
+`ifdef EXT
+        for (i = 0; i < 32256; i = i + 1) ddr[i] = cart[i];
+`else
+        for (i = 0; i < 32256; i = i + 1) begin @(posedge clk); ld_sel <= 2'd2; ld_addr <= i[14:0]; ld_data <= cart[i]; ld_wr <= 1'b1; end
+        @(posedge clk); ld_wr <= 1'b0;
+`endif
         repeat (5) @(posedge clk);
         reset_n <= 1'b1;
         // wait for the 7020's fill to finish (SRAM C002 = 99): 250 lines x 122 bytes x ~40 state cycles = 1.2 M cycles = 0.5 s of machine time
         t = 0;
-        while (dut.sram[2] !== 8'h99 && t < 60000000) begin @(posedge clk); t = t + 1; end
+        while (dut.sram[5] !== 8'hD5 && t < 80000000) begin @(posedge clk); t = t + 1; end
         $display("fill done after %0d clk = %0.1f ms of machine time", t, t * 1000.0 / CLK_HZ);
-        if (dut.sram[2] !== 8'h99) begin $display("FAIL: the 7020 program did not finish"); errors = errors + 1; end
+        if (dut.sram[5] !== 8'hD5) begin $display("FAIL: the 7020 program did not finish (SRAM C002..C005 = %02x %02x %02x %02x)", dut.sram[2], dut.sram[3], dut.sram[4], dut.sram[5]); errors = errors + 1; end
+        else if (dut.sram[2] !== 8'h99 || dut.sram[3] !== 8'hC3 || dut.sram[4] !== 8'h3C) begin $display("FAIL: cartridge run: C002..C004 = %02x %02x %02x, expected 99 C3 3C", dut.sram[2], dut.sram[3], dut.sram[4]); errors = errors + 1; end
+`ifdef EXT
+        else $display("PASS cartridge from the DDR2 model: code fetched and a data byte read through exelvision_ddr (%0d line reads)", nreads);
+`else
+        else $display("PASS cartridge from block RAM: code fetched and a data byte read");
+`endif
         // mailbox round trip: 7020 -> WX318 -> 7041 (inverted) -> WX319 -> 7020 -> SRAM
         if (dut.sram[0] !== 8'h5A) begin $display("FAIL: mailbox round trip: SRAM[0] = %02x, expected 5A", dut.sram[0]); errors = errors + 1; end
         else $display("PASS mailbox: A5 out, 5A back, stored in SRAM C000");

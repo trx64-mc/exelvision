@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Own test programs for the two TMS7000 of the machine, so that the bench needs no third-party ROM.
 
-Writes rom20.hex (2 KB, 7020, at F800) and rom41.hex (4 KB, 7041, at F000): one byte per line, last line terminated.
+Writes rom20.hex (2 KB, 7020, at F800), rom41.hex (4 KB, 7041, at F000) and cart.hex (32,256 bytes, at 0200): one byte per line, last line terminated.
 
 7041: waits for the mailbox byte of the 7020 (WX318, port C with B5 low), inverts it, puts it on port C and raises B6 (clock of WX319).
 7020: sends A5 through the mailbox (0130), waits until WX319 (0130) reads 5A, stores 5A to SRAM C000 and 77 to C001, then
       programs the TMS3556 for bitmap mode (registers by the pointer protocol on 012D) and fills the VRAM with 250 lines of
-      120 counter bytes and two zero tail bytes (012E), and idles.
+      120 counter bytes and two zero tail bytes (012E), and goes on into the cartridge (BR @0200), which stores C3, the byte read at 0220 (3C)
+      and D5 to SRAM C003-C005.
 """
 import sys
 
@@ -112,13 +113,31 @@ def rom20():
     a.djnz_r(2, "line")
     a.mov_i_a(0x99)
     a.sta(0xC002)                     # fill done
-    a.label("end")
-    a.jmp("end")
+    a.emit(0x8C, 0x02, 0x00)          # BR @0200: on into the cartridge
     img = bytearray(b"\xff" * 2048)
     code = a.done()
     img[:len(code)] = code
     img[0x7FE] = 0xF8
     img[0x7FF] = 0x00
+    return bytes(img)
+
+
+def cart():
+    """The cartridge file starts at address 0200: code that stores C3 to SRAM C003, the byte at 0220 (3C) to C004 and D5 to C005."""
+    a = Asm(0x0200)
+    a.mov_i_a(0xC3)
+    a.sta(0xC003)
+    a.lda(0x0220)
+    a.sta(0xC004)
+    a.mov_i_a(0xD5)
+    a.sta(0xC005)
+    a.label("end")
+    a.jmp("end")
+    img = bytearray(b"\xff" * 32256)
+    code = a.done()
+    assert len(code) < 0x20
+    img[:len(code)] = code
+    img[0x20] = 0x3C
     return bytes(img)
 
 
@@ -131,3 +150,4 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     hexfile(out + "/rom20.hex", rom20())
     hexfile(out + "/rom41.hex", rom41())
+    hexfile(out + "/cart.hex", cart())
