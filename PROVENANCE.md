@@ -30,5 +30,16 @@ Every third-party file of this repository, where it came from, and what was chan
 | `tms3556.v` | `tms3556.v` | `ae772f844ca9d50625e2eb0f5bd71f81689592334c85e6aa3daa164e604a43b4` | unchanged |
 | `tms7000.v` | `tms7000.v` | `eba1e6ec2ed1657478381f2ebcec25e5fda4fcdd107094497b2eb5dd6c642854` | unchanged |
 
+Test files of the same commit (`test/` there, GPL as above), used by `cores/exelvision/sim/cpu/run.sh` (our script, replaces that Makefile's `cpu` rule):
+
+| File here | Source file | sha256 | State |
+|---|---|---|---|
+| `cores/exelvision/sim/cpu/tb_tms7000.v` | `test/tb_tms7000.v` | `216f34361b57941eb92372db93e1d1db21352cce2ffb52d3e085f2ca6679e9d3` | unchanged |
+| `cores/exelvision/sim/cpu/tb_perif.v` | `test/tb_perif.v` | `9425c743f9e10a55e426b46451505c8720864f13ebeb602cea6be926b7416e0a` | unchanged |
+| `cores/exelvision/sim/cpu/gen_prog.py` | `test/gen_prog.py` | `f55e77376e86c520e44dbe3bf48579f3b9fe3d6d49cdd3e2a3b623bad5a72c72` | unchanged |
+| `cores/exelvision/sim/cpu/gen_perif.py` | `test/gen_perif.py` | `fe21b83d0c33a62a2a5c3daff4c53afb6a0ba12cc0facadcd5d9587a50c5144b` | unchanged |
+| `cores/exelvision/sim/cpu/tms7000_ref.py` | `test/tms7000_ref.py` | `1aa21a61de17c27e2068fbb07b711ab75296a3b2047528818be9c1aa8e3298e3` | unchanged |
+| `cores/exelvision/sim/cpu/compara.py` | `test/compara.py` | `84c14276c041fa982f087b030e0ff96be08387e0d85a962d17812edb64cf03a5` | unchanged |
+
 ## Changes
 (none yet)
