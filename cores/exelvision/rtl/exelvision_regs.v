@@ -24,7 +24,7 @@
 //                     6 orange joystick on port 2, 7 cartridge slot of the Exeltel, 9:8 modem speed, 10 carrier, 11 printer ready; 49:32 tape length
 //   0B8 RAWKEY   RW   write: a key event of the USB keyboard, b7 release, b6:0 the HID usage (or 120 + the modifier bit); read: b0 = 1, room for 8 more
 //                     events (every write waits until the machine has it)
-//   0BA K7CTL    W    b0 play / pause, b1 rewind (one pulse each)
+//   0BA K7CTL    W    b0 play / pause, b1 rewind, b2 start the recorder, b3 stop it (one pulse each)
 //   0C0 FB_LATEST R   b7 valid, b1:0 the buffer of the newest complete frame
 //   0C1 FRAME_SEQ R   8 bit counter that changes with every complete frame
 //   0C2-0C3 FB_OVERRUNS R   lines that could not be handed to the DDR2 side in time
@@ -35,6 +35,9 @@
 //   0D4 LD_DATA  W    the byte for LD_SEL at LD_ADDR; LD_ADDR then counts up
 //   0E0-0E1 MEMO_ADDR RW  address in the Exelmemoire RAM (14 bit)
 //   0E2 MEMO_DATA RW  write: the byte into the RAM at MEMO_ADDR; read: the byte of the RAM at MEMO_ADDR; MEMO_ADDR then counts up
+//   0E8 REC_STATUS R   b0 the recorder runs or its last line is on its way, b1 the window was full
+//   0EC-0EE REC_COUNT R   symbols recorded (21 bit)     0F0-0F1 DISK_WRITES R   blocks the EXL135 wrote to its image in the window (16 bit, wraps)
+//   0F4 MOUSE_DX W, 0F5 MOUSE_DY W (sends the pair, then DX is 0), 0F6 MOUSE_BTN W (b1 right, b0 left; sends the buttons alone): the Exelmouse (T353 D15), signed 8 bit, up and right positive
 //   0E4-0E5 MEMO_WRITES R  how often the 7020 wrote the Exelmemoire's RAM (16 bit, wraps): a change means the RAM must be saved
 //   page 6 (0x6000-0x6FFF)   forwarded to the host's pixel layer (px_we, px_re, px_rdata)
 //   everything else reads 0 and is acknowledged.
@@ -61,9 +64,13 @@ module exelvision_regs #(
     input  wire        ev_vsync,
     input  wire        ev_flip,
     output wire [7:0]  ctrl,
-    input  wire [7:0]  status,                      // from other clocks: a value counts when two samples in a row agree
+    input  wire [7:0]  status,                      // all of these are cpu_clk's (layer2 brings them over in one handshake word)
     input  wire [31:0] info,                        // FRAMES
     input  wire [15:0] memo_writes,
+    input  wire [20:0] rec_count,
+    input  wire        rec_busy,
+    input  wire        rec_ovf,
+    input  wire [15:0] disk_writes,
     input  wire [7:0]  fb_latest,
     input  wire [7:0]  fb_seq,
     input  wire [15:0] fb_over,
@@ -106,16 +113,25 @@ module exelvision_regs #(
     localparam [11:0] R_MEMO_ADDR = 12'h0E0;
     localparam [11:0] R_MEMO_DATA = 12'h0E2;
     localparam [11:0] R_MEMO_WRITES = 12'h0E4;
+    localparam [11:0] R_REC_STATUS = 12'h0E8;
+    localparam [11:0] R_REC_COUNT = 12'h0EC;
+    localparam [11:0] R_DISK_WRITES = 12'h0F0;
+    localparam [11:0] R_MOUSE_DX = 12'h0F4;
+    localparam [11:0] R_MOUSE_DY = 12'h0F5;
+    localparam [11:0] R_MOUSE_BTN = 12'h0F6;
     reg [7:0]  ctrl_r = 8'h00;
     reg [31:0] fbb_r = 32'h01C00000, fbs_r = 32'h00100000;
     reg [63:0] cfg_r = 64'd0;
     reg [2:0]  ld_sel_r = 3'd0;
     reg [15:0] ld_addr_r = 16'd0;
     reg [13:0] memo_addr_r = 14'd0;
-    reg [7:0]  l_a = 8'd0, l_b = 8'd0, l_q = 8'd0, n_a = 8'd0, n_b = 8'd0, n_q = 8'd0;
-    reg [15:0] o_a = 16'd0, o_b = 16'd0, o_q = 16'd0, w_a = 16'd0, w_b = 16'd0, w_q = 16'd0;
-    reg [31:0] i_a = 32'd0, i_b = 32'd0, i_q = 32'd0;
-    reg [7:0]  s_a = 8'd0, s_b = 8'd0, s_q = 8'd0;
+    reg [7:0]  mdx_r = 8'd0, mbtn_r = 8'd0;
+    reg [7:0]  l_q = 8'd0, n_q = 8'd0, s_q = 8'd0;
+    reg [15:0] o_q = 16'd0, w_q = 16'd0;
+    reg [31:0] i_q = 32'd0;
+    reg [20:0] rc_q = 21'd0;
+    reg [7:0]  rs_q = 8'd0;
+    reg [15:0] dw_q = 16'd0;
     reg [7:0]  irq_en = 8'd0, cause = 8'd0;
     reg [7:0]  q = 8'd0;
     reg        q_p6 = 1'b0, ack_r = 1'b0, timed_out = 1'b0;
@@ -143,7 +159,8 @@ module exelvision_regs #(
     wire wr_ld   = we && reg_acc && off == R_LOAD_DATA;
     wire wr_memo = we && reg_acc && off == R_MEMO_DATA;
     wire rd_memo = re && reg_acc && off == R_MEMO_DATA;
-    wire stall   = wr_cfg | wr_key | wr_k7 | wr_ld | wr_memo | rd_memo;
+    wire wr_ms   = we && reg_acc && (off == R_MOUSE_DY || off == R_MOUSE_BTN);
+    wire stall   = wr_ms | wr_cfg | wr_key | wr_k7 | wr_ld | wr_memo | rd_memo;
     wire [2:0] cfg_idx = off[2:0] - R_CFG_CFG[2:0];
     reg [63:0] cfg_n;
     always @* begin
@@ -152,12 +169,7 @@ module exelvision_regs #(
     end
 
     always @(posedge clk) begin
-        l_a <= fb_latest; l_b <= l_a; if (l_a == l_b) l_q <= l_b;
-        n_a <= fb_seq;    n_b <= n_a; if (n_a == n_b) n_q <= n_b;
-        o_a <= fb_over;   o_b <= o_a; if (o_a == o_b) o_q <= o_b;
-        w_a <= memo_writes; w_b <= w_a; if (w_a == w_b) w_q <= w_b;
-        i_a <= info;      i_b <= i_a; if (i_a == i_b) i_q <= i_b;
-        s_a <= status;    s_b <= s_a; if (s_a == s_b) s_q <= s_b;
+        l_q <= fb_latest; n_q <= fb_seq; o_q <= fb_over; w_q <= memo_writes; i_q <= info; s_q <= status; rc_q <= rec_count; rs_q <= {6'd0, rec_ovf, rec_busy}; dw_q <= disk_writes;
         cause <= cause | ev;
         ack_r <= 1'b0;
         x_put <= 1'b0;
@@ -170,8 +182,9 @@ module exelvision_regs #(
             pend <= 1'b1; to <= 14'd0; wait_rsp <= rd_memo; put_next <= 1'b1;
             x_data <= 64'd0;
             if (wr_cfg)  begin x_cmd <= 8'd2; x_data <= cfg_n; end
+            if (wr_ms)   begin x_cmd <= 8'd6; x_data <= (off == R_MOUSE_DY) ? {44'd0, mbtn_r[1:0], wdata[7], wdata, mdx_r[7], mdx_r} : {44'd0, wdata[1:0], 18'd0}; end
             if (wr_key)  begin x_cmd <= 8'd3; x_data <= {56'd0, wdata}; end
-            if (wr_k7)   begin x_cmd <= 8'd4; x_data <= {62'd0, wdata[1:0]}; end
+            if (wr_k7)   begin x_cmd <= 8'd4; x_data <= {60'd0, wdata[3:0]}; end
             if (wr_ld)   begin x_cmd <= 8'd1; x_data <= {37'd0, ld_sel_r, ld_addr_r, wdata}; end
             if (wr_memo) begin x_cmd <= 8'd5; x_data <= {39'd0, 1'b1, 2'b00, memo_addr_r, wdata}; end
             if (rd_memo) begin x_cmd <= 8'd5; x_data <= {39'd0, 1'b0, 2'b00, memo_addr_r, 8'd0}; end
@@ -205,6 +218,9 @@ module exelvision_regs #(
                 R_MEMO_ADDR: memo_addr_r[7:0] <= wdata;
                 R_MEMO_ADDR + 12'd1: memo_addr_r[13:8] <= wdata[5:0];
                 R_MEMO_DATA: memo_addr_r <= memo_addr_r + 14'd1;
+                R_MOUSE_DX: mdx_r <= wdata;
+                R_MOUSE_DY: mdx_r <= 8'd0;
+                R_MOUSE_BTN: mbtn_r <= wdata;
                 default: ;
             endcase
             if (wr_cfg) cfg_r <= cfg_n;
@@ -273,6 +289,12 @@ module exelvision_regs #(
                 R_MEMO_ADDR + 12'd1: q <= {2'b00, memo_addr_r[13:8]};
                 R_MEMO_WRITES: q <= w_q[7:0];
                 R_MEMO_WRITES + 12'd1: q <= w_q[15:8];
+                R_REC_STATUS: q <= rs_q;
+                R_REC_COUNT: q <= rc_q[7:0];
+                R_REC_COUNT + 12'd1: q <= rc_q[15:8];
+                R_REC_COUNT + 12'd2: q <= {3'd0, rc_q[20:16]};
+                R_DISK_WRITES: q <= dw_q[7:0];
+                R_DISK_WRITES + 12'd1: q <= dw_q[15:8];
                 default: ;
             endcase
         end

@@ -78,7 +78,8 @@ static void eval()
 // the DDR2 model, run before every rising edge of ui_clk
 struct Rd { uint32_t byte; uint64_t due; };
 static std::deque<Rd> rq;
-static uint64_t ui_cycle = 0, e_writes = 0, c_reads = 0, c_writes = 0;
+static uint64_t ui_cycle = 0, e_writes = 0, c_reads = 0, c_writes = 0, tape_reads = 0, tape_first = 0, tape_outside = 0;
+static bool tape_watch = false;               // --tape: count the hub's reads of the tape window (machine window 0x02000000, tape at +0x80000)
 // the frame buffers as the host's layer reads them; fb_stride 0 until the bench has read the registers
 static uint32_t fb_base = 0, fb_stride = 0;
 static uint64_t e_outside = 0;                       // e_* writes outside the w * h * 2 bytes of every buffer
@@ -115,6 +116,8 @@ static void ddr_pre_edge()
         if (t->c_cmd == 1) {
             rq.push_back({ a, ui_cycle + 22 + (lcg >> 8) % 31 });
             c_reads++;
+            if (tape_watch && a >= 0x02080000u && a < 0x020A0000u) { if (!tape_reads) tape_first = a; tape_reads++; }
+            else if (tape_watch && a >= 0x02080000u - 0x80000u && a < 0x02080000u) tape_outside++;
         } else {
             for (int j = 0; j < 16; j++)
                 if (!(t->c_wdf_mask >> j & 1)) ddr.at(a + j) = (t->c_wdf_data[j / 4] >> (8 * (j % 4))) & 0xFF;
@@ -290,6 +293,9 @@ int main(int argc, char **argv)
     int frames_wanted = 3;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames_wanted = atoi(argv[++i]);
+    bool tape = false;
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--tape")) tape = true;
 
     t = new VTOP;
     // power-on: every reset of the host for 2 us, ddr_calib high (the DDR2 calibrated)
@@ -403,6 +409,30 @@ int main(int argc, char **argv)
     app_stop = false;
     run_us(50000);
     check(!(rd8(R_MACHINE_STATUS) & 2) && rd32(R_MACHINE_FRAMES) != fz, "Freeze released: the machine runs on");
+
+    // the tape through the register window (S8, --tape): a .k7 in the tape window of the DDR2 as the app's ddr_write puts it, its length in cfg.tape_len, the deck rewound and
+    // started through keys.k7ctl. The player waits 0.5 s (its start-up silence), then reads the file from its first byte through the hub: the first line it asks for is the
+    // window's first line, and it reads nothing outside the window. STATUS b6 says the tape runs; rewind stops it.
+    if (tape) {
+        const uint32_t TAPE_N = 3000;
+        for (uint32_t i = 0; i < TAPE_N; i++) ddr.at(0x02080000u + i) = (uint8_t)(i * 5 + 1);
+        for (int k = 0; k < 4; k++) wr8(R_CFG_TAPE_LEN + k, (uint8_t)(TAPE_N >> (8 * k)));
+        wr8(R_KEYS_K7CTL, 2);
+        run_us(20);
+        check(!(rd8(R_MACHINE_STATUS) & 0x40), "tape: rewound, the deck does not run (STATUS b6 = 0)");
+        tape_watch = true; tape_reads = 0; tape_outside = 0;
+        wr8(R_KEYS_K7CTL, 1);
+        run_us(20);
+        check(rd8(R_MACHINE_STATUS) & 0x40, "tape: play through keys.k7ctl: the deck runs (STATUS b6 = 1)");
+        for (int ms = 0; ms < 560; ms++) run_us(1000);
+        printf("tape reads %llu, first line at 0x%08llX, outside %llu\n", (unsigned long long)tape_reads, (unsigned long long)tape_first, (unsigned long long)tape_outside);
+        check(tape_reads > 0 && tape_first == 0x02080000u, "tape: the first read of the player is the first line of the tape window");
+        check(tape_outside == 0 && (rd8(R_MACHINE_STATUS) & 0x40), "tape: nothing is read below the window, the deck still runs");
+        wr8(R_KEYS_K7CTL, 2);
+        run_us(20);
+        check(!(rd8(R_MACHINE_STATUS) & 0x40), "tape: rewind stops the deck");
+        tape_watch = false;
+    }
 
     // the register window answers every access whatever the machine does: with the machine's clock gone (the PLL not locked) an access that waits
     // for the machine is answered after its time limit and STATUS b4 says so; checked by the control "pll" of l2.sh, not here

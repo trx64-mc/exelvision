@@ -7,12 +7,16 @@
 //                held (mem_req) until the byte comes back as one clock of mem_ack with mem_q valid in it
 //   B  k7_mem_*  the tape: one clock of k7_mem_rd, answered later by one clock of k7_mem_ack
 //   C  vsm_mem_* the speech ROM: the same as B
+//   L  l_*       whole 16-byte lines of the window, for the tape recorder (write) and the EXL135's disk image (read and write): the request is held (l_req) until
+//                one clock of l_ack; a read has its line in l_q then. No cache: every request goes to the DDR2.
 // Each reader has a one-line cache of 16 bytes (a sequential reader pays the DDR2 once in 16 bytes). A write goes to the DDR2 as a byte-masked
 // write of one line and updates the line of A's cache when its tag matches; it never allocates.
 // The address spaces, one window of the DDR2 that the app fills (byte address = BASE + offset):
 //   0x000000-0x07FFFF  A: mem_addr of exl100.v (19 bits): cartridge 00000, EXL135 08000, Exelmemoire RAM 18000, CROS 1C000, system ROM 40000
 //   0x080000-0x09FFFF  B: the tape, 128 KB
 //   0x0A0000-0x0A3FFF  C: the speech ROM, 16 KB
+//   0x0C0000-0x15FFFF  L: the EXL135's disk image, 655,360 bytes (80 tracks x 2 sides x 16 sectors x 256)
+//   0x160000-0x19FFFF  L: the tape recorder's symbols, 256 KB
 // The crossing: the request (line, data, mask, write) is set on clk and stays until the done toggle has come back, a toggle goes to ui_clk through
 // two flops, the answer (128 bits) is held on ui_clk until the done toggle has crossed. A request that is not answered in TIMEOUT clk is given up:
 // the reader gets FF, `err` goes high (sticky) and the engine is free again (core guide: wait with a time limit).
@@ -41,6 +45,13 @@ module exelvision_ddr #(
     output reg  [7:0]   vsm_q,
     output reg          vsm_ack,
     output reg          err,
+    // L: whole lines, the line number counted from the start of the window (byte offset >> 4)
+    input  wire         l_req,
+    input  wire         l_we,
+    input  wire [22:0]  l_line,
+    input  wire [127:0] l_d,
+    output reg  [127:0] l_q,
+    output reg          l_ack,
     // the host's port, ui_clk
     input  wire         ui_clk,
     input  wire         ui_rst,
@@ -81,7 +92,7 @@ module exelvision_ddr #(
     reg  [31:0]  to = 32'd0;
     localparam [2:0] S_IDLE = 3'd0, S_WAIT = 3'd1, S_LOST = 3'd2;
     reg  [2:0]   s = S_IDLE;
-    reg  [1:0]   who = 2'd0;                                  // 0 A, 1 B, 2 C
+    reg  [1:0]   who = 2'd0;                                  // 0 A, 1 B, 2 C, 3 L
     reg  [3:0]   lane = 4'd0;
     reg          wr_r = 1'b0;
     wire         dn_new = (dn_s[1] != dn_q);
@@ -92,7 +103,7 @@ module exelvision_ddr #(
     endtask
 
     always @(posedge clk) begin
-        mem_ack <= 1'b0; k7_ack <= 1'b0; vsm_ack <= 1'b0;
+        mem_ack <= 1'b0; k7_ack <= 1'b0; vsm_ack <= 1'b0; l_ack <= 1'b0;
         dn_s <= {dn_s[0], dn_tgl};
         if (k7_rd) begin b_pend <= 1'b1; b_a <= k7_addr; end
         if (vsm_rd) begin c_pend <= 1'b1; c_a <= vsm_addr; end
@@ -117,6 +128,9 @@ module exelvision_ddr #(
                 who <= 2'd2; lane <= c_a[3:0]; wr_r <= 1'b0;
                 if (cc_v && cc_t == ln_c) begin vsm_q <= cc_d[8*c_a[3:0] +: 8]; vsm_ack <= 1'b1; c_pend <= 1'b0; end
                 else start(ln_c, 1'b0, 128'd0, 16'hFFFF);
+            end else if (l_req && !l_ack) begin
+                who <= 2'd3; wr_r <= l_we;
+                start(l_line, l_we, l_d, l_we ? 16'h0000 : 16'hFFFF);
             end
         end
         S_WAIT: begin
@@ -129,20 +143,23 @@ module exelvision_ddr #(
                     mem_ack <= 1'b1;
                 end
                 2'd1: begin cb_d <= rd_line; cb_t <= rq_line; cb_v <= 1'b1; k7_q <= rd_line[8*lane +: 8]; k7_ack <= 1'b1; b_pend <= 1'b0; end
-                default: begin cc_d <= rd_line; cc_t <= rq_line; cc_v <= 1'b1; vsm_q <= rd_line[8*lane +: 8]; vsm_ack <= 1'b1; c_pend <= 1'b0; end
+                2'd2: begin cc_d <= rd_line; cc_t <= rq_line; cc_v <= 1'b1; vsm_q <= rd_line[8*lane +: 8]; vsm_ack <= 1'b1; c_pend <= 1'b0; end
+                default: begin l_q <= rd_line; l_ack <= 1'b1; end
                 endcase
             end else if (to == TIMEOUT) begin
                 // the port does not answer: from now on every reader gets FF at once and `err` stays up until reset; a late answer is never taken
                 err <= 1'b1; s <= S_LOST;
                 case (who) 2'd0: begin mem_q <= 8'hFF; mem_ack <= 1'b1; end
                            2'd1: begin k7_q <= 8'hFF; k7_ack <= 1'b1; b_pend <= 1'b0; end
-                           default: begin vsm_q <= 8'hFF; vsm_ack <= 1'b1; c_pend <= 1'b0; end endcase
+                           2'd2: begin vsm_q <= 8'hFF; vsm_ack <= 1'b1; c_pend <= 1'b0; end
+                           default: begin l_q <= {16{8'hFF}}; l_ack <= 1'b1; end endcase
             end
         end
         S_LOST: begin
             if (mem_req && !mem_ack) begin mem_q <= 8'hFF; mem_ack <= 1'b1; end
             if (b_pend) begin k7_q <= 8'hFF; k7_ack <= 1'b1; b_pend <= 1'b0; end
             if (c_pend) begin vsm_q <= 8'hFF; vsm_ack <= 1'b1; c_pend <= 1'b0; end
+            if (l_req && !l_ack) begin l_q <= {16{8'hFF}}; l_ack <= 1'b1; end
         end
         default: s <= S_IDLE;
         endcase

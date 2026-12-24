@@ -38,7 +38,7 @@ module exelvision_pixw #(
     output reg  [15:0]  lines_out = 16'd0,
     output reg  [15:0]  e_acc = 16'd0,
     output wire [15:0]  ui_dbg,
-    // quasi static, from the app (cpu_clk)
+    // quasi static, from the app (ui_clk: see layer2_exelvision.v)
     input  wire [31:0]  fb_base,                      // DDR2 byte address of buffer 0
     input  wire [31:0]  fb_stride,                    // bytes between the buffers
     // ui_clk: the host's e_ port
@@ -163,30 +163,33 @@ module exelvision_pixw #(
     reg [9:0]   u_row = 10'd0;
     reg [1:0]   u_wb = 2'd0;
     reg         u_half = 1'b0;
-    // the registers cross from cpu_clk: a value counts when two samples in a row agree
-    reg [31:0]  b_a = 32'd0, b_b = 32'd0, b_q = 32'h01C00000;
-    reg [31:0]  s_a = 32'd0, s_b = 32'd0, s_q = 32'h00100000;
+    // fb_base and fb_stride arrive in ui_clk already (layer2_exelvision.v brings them over from cpu_clk in one handshake word)
+    reg [31:0]  b_q = 32'h01C00000, s_q = 32'h00100000;
     reg [26:0]  buf_w = 27'd0;
     localparam U_IDLE = 4'd0, U_BASE = 4'd1, U_RD = 4'd2, U_W1 = 4'd3, U_W2 = 4'd4, U_PUT = 4'd5, U_NEXT = 4'd6;
     // 16-bit units: a row is COLS units (COLS x 2 bytes, the host's stride), a word 8; the row's offset is taken in U_BASE
-    reg  [26:0] row_w = 27'd0;
+    (* use_dsp = "no" *) reg  [26:0] row_w = 27'd0;
     wire [26:0] base_w = b_q[27:1];
     wire [26:0] stride_w = s_q[27:1];
     assign e_wdf_mask = 16'h0000;
     assign ui_dbg = {ui_rst, us, u_wb, u_half, ug};
     assign e_wdf_wren = e_en & (e_cmd == 3'b000);
 
+    // the line's data crosses with the toggle: it was written in sys_clk before the toggle and holds until the answer; it is taken here when the toggle has
+    // come through the two flops and the writer is idle (a clock enable made of the synchronized toggle, as in exelvision_xfer)
+    always @(posedge ui_clk) begin
+        if (us == U_IDLE && ln_s[2] != ln_s[1]) begin u_row <= ln_row; u_wb <= ln_wb; u_half <= ln_half; end
+    end
     always @(posedge ui_clk) begin
         ln_s <= {ln_s[1:0], ln_tgl};
         lb_q <= lb[rd_a];
         if (e_en && e_rdy) e_acc <= e_acc + 16'd1;
-        b_a <= fb_base;   b_b <= b_a;   if (b_a == b_b) b_q <= b_b;
-        s_a <= fb_stride; s_b <= s_a;   if (s_a == s_b) s_q <= s_b;
+        b_q <= fb_base; s_q <= fb_stride;
         if (ui_rst) begin
             us <= U_IDLE; e_en <= 1'b0;
         end else case (us)
         U_IDLE: if (ln_s[2] != ln_s[1]) begin
-            u_row <= ln_row; u_wb <= ln_wb; u_half <= ln_half; ug <= 6'd0;
+            ug <= 6'd0;
             us <= U_BASE;
         end
         U_BASE: begin                                  // buffer base in 16-bit units

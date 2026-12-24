@@ -32,7 +32,7 @@ module tb_keys;
     reg ui_clk = 1'b0; always #5 ui_clk = ~ui_clk;
     wire [5:0] canal_key = mach.canal_key, canal_kb = mach.canal_kb, canal_white = mach.canal_white;
     exelvision_machine mach (.clk(clk), .rst(m_rst), .halt(1'b0), .halted(), .cmd_v(cmd_v), .cmd(cmd), .cmd_d(cmd_d), .rsp_v(), .rsp_d(),
-        .c64_keys(m_keys), .c64_restore(m_restore), .c64_joy1(j1), .c64_joy2(j2), .dotst(), .rgb565(), .hblank(), .vblank(), .mix(), .frames(), .led_disco(), .k7_marcha(),
+        .keys_in(m_keys), .joy_in({m_restore, 1'b0, j2, j1}), .dotst(), .rgb565(), .hblank(), .vblank(), .mix(), .frames(), .led_disco(), .k7_marcha(),
         .ddr_err(), .memo_writes(), .ui_clk(ui_clk), .ui_rst(1'b0), .c_addr(), .c_cmd(), .c_en(), .c_rdy(1'b1), .c_wdf_data(), .c_wdf_mask(), .c_wdf_wren(),
         .c_wdf_rdy(1'b1), .c_rd_data(128'd0), .c_rd_valid(1'b0));
     task send(input [7:0] c, input [63:0] d);

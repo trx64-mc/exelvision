@@ -268,12 +268,23 @@ module layer2_exelvision (
     // CTRL (0x0A0): b0 reset hold (the app's init hook sets it, its release hook clears it: Reset and Restart Core, app/lib/exelvision.cc), b1 halt.
     // The halt line is the host's rule: c64_halt_req carries the app's stop (host/top.v: c64_halt_req = machine_ctl[3] | (app_stop & app_pause)),
     // so never OR app_pause (a permission, 1 on the board the whole time) or app_stop into it: the machine would be held from power-on.
+    // Every signal that crosses into clk is registered in its own clock first (no logic in front of a synchronizer) and then taken by two flops of its own;
+    // the sources are OR-ed after the flops, never before.
     wire [7:0]  ctrl;
-    wire        halt = c64_halt_req | mc_halt_s[1] | machine_ctl[1] | ctrl[1];
     wire        clk, pll_locked, rst_pll;
     exelvision_pll pll (.cpu_clk(cpu_clk), .cpu_rst(cpu_rst), .clk(clk), .locked(pll_locked), .rst(rst_pll));
-    (* ASYNC_REG = "TRUE" *) reg [1:0] hold_s = 2'b11, halt_s = 2'b00;
-    always @(posedge clk) begin hold_s <= {hold_s[0], ctrl[0]}; halt_s <= {halt_s[0], halt}; end
+    // sys_clk: the host's halt lines and the C64 keyboard and joysticks, one flop each (the host's app_input is combinational behind its own samples)
+    reg         halt_h = 1'b0;
+    reg  [63:0] keys_h = 64'd0;
+    reg  [11:0] joy_h = 12'd0;
+    always @(posedge sys_clk) begin
+        halt_h <= c64_halt_req | mc_halt_s[1] | machine_ctl[1];
+        keys_h <= c64_keys;
+        joy_h  <= {c64_restore, 1'b0, c64_joy2, c64_joy1};
+    end
+    (* ASYNC_REG = "TRUE" *) reg [1:0] hold_s = 2'b11, halt_s = 2'b00, ctl1_s = 2'b00;
+    always @(posedge clk) begin hold_s <= {hold_s[0], ctrl[0]}; halt_s <= {halt_s[0], halt_h}; ctl1_s <= {ctl1_s[0], ctrl[1]}; end
+    wire        halt = halt_s[1] | ctl1_s[1];
     wire        m_rst = rst_pll | hold_s[1];
 
     // ---------------------------------------------------------------- the register block's words to the machine (cpu_clk -> clk) and the answer back
@@ -286,32 +297,55 @@ module layer2_exelvision (
         .b_clk(cpu_clk), .b_valid(rsp_v), .b_data(rsp_d));
 
     // ---------------------------------------------------------------- the machine
+    wire [20:0]  rec_count;
+    wire [15:0]  disk_writes;
+    wire         rec_busy, rec_ovf, disk_busy;
+    wire [7:0]   fb_latest, fb_seq;
+    wire [15:0]  fb_over;
     wire        dotst, hblank, vblank, led_disco, k7_marcha, ddr_err, m_halted;
     wire [15:0] rgb565, memo_writes;
     wire [31:0] frames;
     wire signed [15:0] mix;
     exelvision_machine #(.BASE(32'h02000000)) machine (
-        .clk(clk), .rst(m_rst), .halt(halt_s[1]), .halted(m_halted),
+        .clk(clk), .rst(m_rst), .halt(halt), .halted(m_halted),
         .cmd_v(cmd_v), .cmd(cmd), .cmd_d(cmd_d), .rsp_v(rsp_m_v), .rsp_d(rsp_m_d),
-        .c64_keys(c64_keys), .c64_restore(c64_restore), .c64_joy1(c64_joy1), .c64_joy2(c64_joy2),
+        .keys_in(keys_h), .joy_in(joy_h),
         .dotst(dotst), .rgb565(rgb565), .hblank(hblank), .vblank(vblank), .mix(mix),
         .frames(frames), .led_disco(led_disco), .k7_marcha(k7_marcha), .ddr_err(ddr_err), .memo_writes(memo_writes),
+        .rec_count(rec_count), .rec_busy(rec_busy), .rec_ovf(rec_ovf), .disk_writes(disk_writes), .disk_busy(disk_busy),
         .ui_clk(ui_clk), .ui_rst(ui_rst), .c_addr(c_addr), .c_cmd(c_cmd), .c_en(c_en), .c_rdy(c_rdy),
         .c_wdf_data(c_wdf_data), .c_wdf_mask(c_wdf_mask), .c_wdf_wren(c_wdf_wren), .c_wdf_rdy(c_wdf_rdy),
         .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid)
     );
-    // the host's view of Freeze: the machine's clocks have stopped (two flops back into cpu_clk)
-    (* ASYNC_REG = "TRUE" *) reg [1:0] held_s = 2'b00;
-    always @(posedge cpu_clk) held_s <= {held_s[0], m_halted};
+    // the machine's state words to the register block (clk -> cpu_clk): one word in a handshake (exelvision_xfer, put whenever it is free), all of them
+    // taken together, so no value is read half old and half new
+    wire         st_v;
+    wire [123:0] st_d;
+    exelvision_xfer #(.W(124)) xf_st (.a_clk(clk), .a_rst(1'b0), .a_put(1'b1), .a_data({fb_latest, fb_seq, fb_over, frames, memo_writes, rec_count, rec_busy, rec_ovf, disk_writes, disk_busy, k7_marcha, led_disco, ddr_err, m_halted}),
+        .a_busy(), .a_done(), .b_clk(cpu_clk), .b_valid(st_v), .b_data(st_d));
+    wire [7:0]   s_latest = st_d[123:116], s_seq = st_d[115:108];
+    wire [15:0]  s_over = st_d[107:92], s_memo = st_d[59:44];
+    wire [31:0]  s_frames = st_d[91:60];
+    wire [20:0]  s_rcount = st_d[43:23];
+    wire         s_rbusy = st_d[22], s_rovf = st_d[21];
+    wire [15:0]  s_dwrites = st_d[20:5];
+    wire         s_dbusy = st_d[4];
+    wire         s_k7 = st_d[3], s_led = st_d[2], s_derr = st_d[1], s_halted = st_d[0];
+    // the host's view of Freeze and of the LED (sys_clk: two flops each, from a flop of clk)
+    reg          led_q = 1'b0;
+    always @(posedge clk) led_q <= led_disco;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] held_s = 2'b00, led_s = 2'b00;
+    always @(posedge sys_clk) begin held_s <= {held_s[0], m_halted}; led_s <= {led_s[0], led_q}; end
     assign c64_halted = held_s[1];
-    assign c64_leds = {4'd0, led_disco};
-    // the flash-style indicator of the EXL135 is the one LED the core has; the status byte below is read by the app (agreed over two samples in the register block)
-    wire [7:0] status = {1'b0, k7_marcha, led_disco, 1'b0, ddr_err, pll_locked, m_halted, ctrl[0] | ~pll_locked};
+    assign c64_leds = {4'd0, led_s[1]};
+    // the status byte below is read by the app, now all in cpu_clk
+    wire [7:0] status = {1'b0, s_k7, s_dbusy, 1'b0, s_derr, pll_locked, s_halted, ctrl[0] | ~pll_locked};
 
     // ---------------------------------------------------------------- the window the app reads (0x101A0000, app/gateware.toml)
-    wire [31:0] fb_base, fb_stride;
-    wire [7:0]  fb_latest, fb_seq;
-    wire [15:0] fb_over;
+    wire [31:0] fb_base, fb_stride;                 // cpu_clk: the register block's
+    wire [31:0] fbu_base, fbu_stride;               // ui_clk: the frame writer's, in one handshake word
+    exelvision_xfer #(.W(64)) xf_fb (.a_clk(cpu_clk), .a_rst(1'b0), .a_put(1'b1), .a_data({fb_base, fb_stride}), .a_busy(), .a_done(),
+        .b_clk(ui_clk), .b_valid(), .b_data({fbu_base, fbu_stride}));
     // the register block's read port is shared with the JTAG read of the window (rtl/exelvision_jrd.v): it reads in clocks the app leaves free,
     // and the ack of its reads is not the app's
     wire        j_re, j_ack, regs_ack;
@@ -319,8 +353,8 @@ module layer2_exelvision (
     exelvision_regs #(.ID(32'h4C455845), .GEOM_LINES(16'd288), .PIX_W(16'd384)) regs (     // ID "EXEL", byte 0 first
         .clk(cpu_clk), .we(cw_we), .re(cw_re | j_re), .addr(j_re ? j_addr : cw_addr), .wdata(cw_wdata), .rdata(cw_rdata), .ack(regs_ack), .irq(cw_irq),
         .build(usr_access), .ddr_cal(ddr_cal), .px_we(px_we), .px_re(px_re), .px_rdata(px_rdata),
-        .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip), .ctrl(ctrl), .status(status), .info(frames), .memo_writes(memo_writes),
-        .fb_latest(fb_latest), .fb_seq(fb_seq), .fb_over(fb_over), .fb_base(fb_base), .fb_stride(fb_stride),
+        .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip), .ctrl(ctrl), .status(status), .info(s_frames), .memo_writes(s_memo), .rec_count(s_rcount), .rec_busy(s_rbusy), .rec_ovf(s_rovf), .disk_writes(s_dwrites),
+        .fb_latest(s_latest), .fb_seq(s_seq), .fb_over(s_over), .fb_base(fb_base), .fb_stride(fb_stride),
         .x_put(x_put), .x_cmd(x_cmd), .x_data(x_data), .x_done(x_done), .rsp_v(rsp_v), .rsp_d(rsp_d)
     );
     assign cw_ack = regs_ack & ~j_ack;
@@ -349,7 +383,7 @@ module layer2_exelvision (
     exelvision_pixw #(.COLS(384), .LINES(288)) pixw (
         .sys_clk(clk), .sys_rst(m_rst), .dotst(dotst), .rgb565(rgb565), .hblank(hblank), .vblank(vblank),
         .quiet(), .frame_tgl(), .latest(fb_latest), .seq(fb_seq), .overruns(fb_over), .lines_out(), .e_acc(), .ui_dbg(),
-        .fb_base(fb_base), .fb_stride(fb_stride),
+        .fb_base(fbu_base), .fb_stride(fbu_stride),
         .ui_clk(ui_clk), .ui_rst(ui_rst), .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy),
         .e_wdf_data(e_wdf_data), .e_wdf_mask(e_wdf_mask), .e_wdf_wren(e_wdf_wren)
     );
@@ -376,20 +410,18 @@ module layer2_exelvision (
     assign pix_y = dy;
 
     // ---------------------------------------------------------------- sound: the machine's mix on the host's sample clock (T353 D10)
-    // `mix` changes in clk (29 MHz); the host takes audio_l/audio_r on audio_sample_en (mclk). A value counts when two samples of mclk in a row agree.
-    (* ASYNC_REG = "TRUE" *) reg [15:0] mx_a = 16'd0, mx_b = 16'd0;
+    // `mix` changes in clk (29 MHz); the host takes audio_l/audio_r on audio_sample_en (mclk). One word at a time in a handshake, the last word held.
+    wire        mx_v;
+    wire [15:0] mx_d;
+    exelvision_xfer #(.W(16)) xf_mix (.a_clk(clk), .a_rst(1'b0), .a_put(1'b1), .a_data(mix), .a_busy(), .a_done(), .b_clk(mclk), .b_valid(mx_v), .b_data(mx_d));
     reg signed [15:0] mx_q = 16'sd0;
-    always @(posedge mclk) begin
-        mx_a <= mix; mx_b <= mx_a;
-        if (mx_a == mx_b) mx_q <= mx_b;
-    end
+    always @(posedge mclk) if (mx_v) mx_q <= mx_d;
     assign audio_l = {mx_q, 8'd0};
     assign audio_r = {mx_q, 8'd0};
 
     // ---------------------------------------------------------------- a load on every clock port (MultiCore's DDT cores do the same)
     exelvision_clk_load ld_gclk (.clk(c64_gclk));
     exelvision_clk_load ld_sid2 (.clk(sid2x_clk));
-    exelvision_clk_load ld_adc  (.clk(adc_bclk));
 
     assign c64_ce = 1'b1;               // the enable of the host's c64_gclk gate: 0 would stop that clock
     assign gate_frz = 1'b1;             // the app's C64_STOP may pause the core (top.v: app_pause = gate_frz & !machine_ctl[4])

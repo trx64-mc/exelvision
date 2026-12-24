@@ -79,7 +79,7 @@ build() {   # build <obj dir> <layer2 file>
 }
 fails=0
 build "$cache/obj" "$stage/cores/$id/layer2_$id.v" || { tail -20 "$cache/obj.log"; echo "l2.sh: the bench does not build"; exit 2; }
-if (cd "$stage/host" && nice -n 15 "$cache/obj/Vlayer2_$id" --frames 3) > "$cache/run.log" 2>&1; then
+if (cd "$stage/host" && nice -n 15 "$cache/obj/Vlayer2_$id" --frames 3 --tape) > "$cache/run.log" 2>&1; then
   sed 's/^/  /' "$cache/run.log"; echo "pass l2 $id: the board top runs, draws and freezes"
 else
   sed 's/^/  /' "$cache/run.log"; echo "FAIL l2 $id"; fails=1

@@ -71,7 +71,7 @@ module tb_machine;
     exelvision_ddr #(.BASE(32'h02000000)) hub (.clk(clk), .rst(!reset_n),
         .mem_req(mem_req), .mem_we(mem_we), .mem_addr(mem_addr), .mem_din(mem_din), .mem_q(mem_q), .mem_ack(mem_ack),
         .k7_rd(k7_mem_rd), .k7_addr(k7_mem_addr), .k7_q(k7_mem_q), .k7_ack(k7_mem_ack),
-        .vsm_rd(vsm_rd), .vsm_addr(vsm_addr), .vsm_q(vsm_q), .vsm_ack(vsm_ack), .err(),
+        .vsm_rd(vsm_rd), .vsm_addr(vsm_addr), .vsm_q(vsm_q), .vsm_ack(vsm_ack), .err(), .l_req(1'b0), .l_we(1'b0), .l_line(23'd0), .l_d(128'd0), .l_q(), .l_ack(),
         .ui_clk(ui_clk), .ui_rst(1'b0), .c_addr(c_addr), .c_cmd(c_cmd), .c_en(c_en), .c_rdy(c_en),
         .c_wdf_data(c_wdf_data), .c_wdf_mask(c_wdf_mask), .c_wdf_wren(c_wdf_wren), .c_wdf_rdy(c_en),
         .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid));
