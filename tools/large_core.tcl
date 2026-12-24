@@ -71,7 +71,7 @@ if {[info exists ::env(TRX_RTL)]} { foreach f $::env(TRX_RTL) { lappend rtl $cdi
 set v2008 {}
 if {[info exists ::env(TRX_VHDL2008)] && [string tolower $::env(TRX_VHDL2008)] eq "true"} { set v2008 -vhdl2008 }
 foreach f $rtl {
-  if {[string match *.vhd $f] || [string match *.vhdl $f]} { read_vhdl {*}$v2008 -library work $f } elseif {[string match *.sv $f]} { read_verilog -sv $f } else { read_verilog $f }
+  if {[string match *.vhd $f] || [string match *.vhdl $f]} { read_vhdl {*}$v2008 -library work $f } else { read_verilog -sv $f }
 }
 read_verilog $bdir/layer2_mono.v
 
@@ -128,6 +128,14 @@ if {$wns < 0 && $stop eq "route"} {
 report_utilization -file $bdir/utilization.rpt
 report_timing_summary -max_paths 5 -file $bdir/timing.rpt
 report_route_status -file $bdir/route_status.rpt
+# the reports a core reads before it believes a timing number: every clock pair, every crossing, the methodology checks, what is not timed
+write_checkpoint -force $bdir/routed.dcp
+report_clock_interaction -delay_type min_max -file $bdir/clock_interaction.rpt
+report_cdc -details -file $bdir/cdc.rpt
+report_methodology -file $bdir/methodology.rpt
+report_clock_networks -file $bdir/clock_networks.rpt
+check_timing -verbose -file $bdir/check_timing.rpt
+report_utilization -hierarchical -hierarchical_depth 3 -file $bdir/utilization_hier.rpt
 puts "=== core $id: reports written"
 if {$stop eq "route"} {
   write_bitstream -force $bdir/$id.bit
