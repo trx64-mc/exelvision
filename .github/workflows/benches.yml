@@ -1,0 +1,20 @@
+name: Benches
+# By hand only (T353): the simulation benches of the core need Verilator 5, which is not on the hosted runner by default, and the speech bench needs GHDL.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benches:
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y verilator ghdl g++ python3
+      - run: bash cores/exelvision/sim/keys/run.sh
+      - run: bash cores/exelvision/sim/machine/run.sh
+      - run: bash cores/exelvision/sim/ir/run.sh
+      - run: bash cores/exelvision/sim/cpu/run.sh
+      - run: bash cores/exelvision/sim/speech/run.sh

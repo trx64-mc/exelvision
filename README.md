@@ -5,7 +5,7 @@ yours: change the HDL, the app, the scripts and the workflow as you need. Nothin
 
 | Path | What it is |
 |---|---|
-| `cores/exelvision/` | the core: `core.toml` (build and package settings), `layer2_exelvision.v`, `rtl/`, `app/` |
+| `cores/exelvision/` | the core: `core.toml` (build and package settings), `layer2_exelvision.v`, `exelvision.xdc`, `rtl/`, `app/`, `sim/` |
 | `cores/exelvision/stage.toml` | where the large-core build stages each input file (`[files]`: stage path = file of this repository) |
 | `blocks/<group>/<name>/` | the kit components you imported (kit `kit-0.1.0`), with their notices; only the files `stage.toml` lists are built |
 | `tools/` | the build, lint, test and package scripts (`bash tools/<stage>.sh`); CI runs the same scripts |
@@ -17,18 +17,30 @@ yours: change the HDL, the app, the scripts and the workflow as you need. Nothin
 
 ## State (2026-12-24, T353 in TRX64U-MultiCore)
 
-The core is not built yet: `layer2_exelvision.v` is still the starter's test picture. What is in the tree and proven in simulation:
+Step D is built: the whole layer 2, ready for the first Vivado run (not started: no bitstream exists yet, so nothing here has run on the board). What is in the tree and
+what proves it:
 
 | What | Where | Run |
 |---|---|---|
-| The machine of shaeon/exl100 (GPL-3.0-or-later), unchanged | `cores/exelvision/rtl/exl100/`, `PROVENANCE.md`, `NOTICE` | |
-| TMS7000 against the Python reference, 40 random programs (70x0 and 70x2) | `cores/exelvision/sim/cpu/` | `bash cores/exelvision/sim/cpu/run.sh` |
-| Both CPUs, mailbox, TAL004 decode, SRAM, TMS3556 bitmap picture against a reference from the VRAM, cartridge in block RAM and in a DDR2 model; own test programs, no third-party ROM | `cores/exelvision/sim/machine/` | `bash cores/exelvision/sim/machine/run.sh` |
-| The virtual MC14497: all 62 channels as datasheet frames | `cores/exelvision/sim/ir/` | `bash cores/exelvision/sim/ir/run.sh` |
-| Clock enables (dot 7.25 MHz, state 2.4576 MHz) and the DDR2 hub of the external memory | `cores/exelvision/rtl/exelvision_clken.v`, `exelvision_ddr.v` | the bench above |
+| The machine of shaeon/exl100 (GPL-3.0-or-later), with two changes (`PROVENANCE.md` C1, C2) | `cores/exelvision/rtl/exl100/` | |
+| TMS7000 against the Python reference, 40 random programs (70x0 and 70x2) | `sim/cpu/` | `bash cores/exelvision/sim/cpu/run.sh` |
+| Both CPUs, mailbox, TAL004 decode, SRAM, TMS3556 picture against a reference from the VRAM; cartridge in block RAM, in a DDR2 model, and the core's hybrid | `sim/machine/` | `bash cores/exelvision/sim/machine/run.sh` |
+| The virtual MC14497: all 62 channels as datasheet frames | `sim/ir/` | `bash cores/exelvision/sim/ir/run.sh` |
+| The input path: C64 matrix and USB tables against the generator's lists, the key sequencer, the app's key events, both joysticks and the port choice | `sim/keys/` | `bash cores/exelvision/sim/keys/run.sh` |
+| The TMS5220 (VHDL-2008): GHDL analyses it, turns it into Verilog (`--synth`), a stream of our own makes it talk | `sim/speech/` | `bash cores/exelvision/sim/speech/run.sh` (the image `a8-ghdl`, or `ghdl` on the PATH) |
+| The whole `layer2_exelvision.v` against the host's side: PLL, register window, ROMs loaded through it, picture row by row in the DDR2, 384 x 288, 50 Hz raster, JTAG, Freeze, and five controls that must fail | `sim/l2/` | `bash cores/exelvision/sim/l2/l2.sh` (about 12 minutes) |
+| The app: ROM checks (size, SHA-1), loader, hooks | `app/tests/` | `bash tools/test.sh` |
+| The app linked for RISC-V and run alone in ue2emu: the core is identified and its ROM page names a wrong file with the SHA-1 it expects | `tools/emu_round.sh` | see the header of the script (needs `UE2EMU_BIN`, `UE2EMU_ROMS`) |
 
-The benches need Verilator 5 and Python 3. No ROM, cartridge, disk or tape image of a third party is in this repository; the real ROMs
-(`exl100in.bin`, `exl100_7041.bin`, see the T353 spec D8) are the person's own and the first bench with them runs from a private folder.
+The benches need Verilator 5 and Python 3. No ROM, cartridge, disk or tape image of a third party is in this repository; the real ROMs (`exl100in.bin`,
+`exl100_7041.bin`, T353 spec D8) are the person's own and the first run with them is a board step.
+
+Memory (T353 D4, hybrid build): block RAM holds the VRAM (32 KB), the CPU ROMs, the SRAM, the cartridge (32 KB), the Exelmemoire RAM (16 KB) and the CROS (8 KB); the DDR2
+window at 0x02000000 holds the tape (0x80000), the Exeltel system ROM (0x40000), the speech ROM (0xA0000) and the EXL135's RAM and boot ROM (0x08000, boot ROM 0x12000).
+Yosys' estimate of `exelvision_machine` (speech chip black-boxed): 5.6 k LUT, 3.2 k flip-flops, 26 RAMB36 and 1 RAMB18, 3 DSP; Vivado decides.
+
+What is not built yet (step E and later, in this order): the media in the menu (cartridge, `.k7` play, `.k7` save, EXL135 disk image with write-back, the Exelmemoire's file and
+its persistence rule), the Exeltel / Amper (7042 rebuilt from the 7041, system ROM, speech ROM, modem bridge to the network), the mouse, the 64 KB Exelmemoire.
 
 ## Local commands
 

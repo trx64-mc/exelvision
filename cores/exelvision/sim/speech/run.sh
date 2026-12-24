@@ -8,9 +8,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 core="$here/../.."
 b=${BUILD:-$(mktemp -d)}
 mkdir -p "$b"
-ct=$(command -v container || command -v docker)
-"$ct" run --rm -v "$core/rtl/exl100:/src:ro" -v "$b:/work" -w /work "${GHDL_IMAGE:-a8-ghdl}" sh -c \
-    "ghdl -a --std=08 -fsynopsys /src/TMS5220.vhd && ghdl --synth --std=08 -fsynopsys --out=verilog TMS5220 > /work/tms5220_ghdl.v" > "$b/ghdl.log" 2>&1 || { tail -20 "$b/ghdl.log"; exit 1; }
+if command -v ghdl >/dev/null 2>&1; then
+    ( cd "$b" && ghdl -a --std=08 -fsynopsys "$core/rtl/exl100/TMS5220.vhd" && ghdl --synth --std=08 -fsynopsys --out=verilog TMS5220 > tms5220_ghdl.v ) > "$b/ghdl.log" 2>&1 || { tail -20 "$b/ghdl.log"; exit 1; }
+else
+    ct=$(command -v container || command -v docker)
+    "$ct" run --rm -v "$core/rtl/exl100:/src:ro" -v "$b:/work" -w /work "${GHDL_IMAGE:-a8-ghdl}" sh -c \
+        "ghdl -a --std=08 -fsynopsys /src/TMS5220.vhd && ghdl --synth --std=08 -fsynopsys --out=verilog TMS5220 > /work/tms5220_ghdl.v" > "$b/ghdl.log" 2>&1 || { tail -20 "$b/ghdl.log"; exit 1; }
+fi
 python3 "$here/gen_lpc.py" "$b/lpc.hex"
 verilator --binary --timing -Wno-fatal -Wno-lint -Wno-WIDTH -Wno-TIMESCALEMOD --Mdir "$b/obj" --top-module tb_vsp "$here/tb_vsp.sv" "$b/tms5220_ghdl.v" >"$b/build.log" 2>&1 || { tail -30 "$b/build.log"; exit 1; }
 ( cd "$b" && ./obj/Vtb_vsp ) | tee "$b/run.log"
