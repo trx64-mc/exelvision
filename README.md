@@ -84,3 +84,9 @@ Work in this repository only. Run `trx64mc-cli doctor --json` first and follow i
 `cores/exelvision/stage.toml` and the files they name. Never edit `trx64.sources.toml` or `sdk.pin` by hand (`trx64mc-cli update` owns
 them). Do not commit, push or create remote repositories unless the developer asks. Commands print JSON with `--json`
 (`status`, `checks`, `next_steps`; exit 0 ok or notice, 1 failed, 2 invalid input).
+
+## State after the first bitstream (2026-12-24)
+
+Routed in the builder's `vivado-env:2024.1` image: LUT 22,355 of 32,600 (the layer2 part 8,562; the host holds the rest), block RAM 54.5 of 75 tiles, WNS 0.239 ns,
+WHS 0.052 ns, no critical warning in the log. Media in the menu: cartridge (.rom, .bin), tape (.k7, load only), Exelmemoire file; the C64 key table is the task
+"C64 key table". Not built yet: .k7 save, EXL135 disk, Exeltel (see HANDOVER of the session).
