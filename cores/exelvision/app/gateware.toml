@@ -239,6 +239,19 @@ size = 0x8
     shift = 4
     bits = 1
   [[block.property]]
+  name = "flags2"
+  offset = 0x2
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "disk_mounted"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "disk_wp"
+    shift = 1
+    bits = 1
+  [[block.property]]
   name = "tape_len"
   offset = 0x4
   width = 32
@@ -269,6 +282,14 @@ size = 0x3
     [[block.property.field]]
     name = "rewind"
     shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "rec_start"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "rec_stop"
+    shift = 3
     bits = 1
 
 # 0C0-0CB: the picture's frame buffers. fb_base and fb_stride have the reset values of fbb_r and fbs_r in exelvision_regs.v: the host's REU block, four buffers one megabyte apart
@@ -356,3 +377,65 @@ size = 0x6
   offset = 0x4
   width = 16
   dir = "r"
+
+# 0E8-0F1: the tape recorder (exelvision_rec.v; the symbols are in the machine's DDR2 window at 0x160000) and the EXL135's image (exelvision_disk.v; the image is in the window at 0x0C0000)
+# rec_status: b0 the recorder runs or its last line is still on its way, b1 the window was full. rec_count: symbols recorded (21 bit). disk_writes: blocks of 512 bytes the EXL135 wrote to the image (16 bit, wraps)
+[[block]]
+name = "rec"
+module = "exelvision_regs"
+owner = "core"
+address = 0x101A00E8
+size = 0x8
+  [[block.property]]
+  name = "status"
+  offset = 0x0
+  width = 8
+  dir = "r"
+    [[block.property.field]]
+    name = "busy"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "overflow"
+    shift = 1
+    bits = 1
+  [[block.property]]
+  name = "count"
+  offset = 0x4
+  width = 32
+  dir = "r"
+
+[[block]]
+name = "dsk"
+module = "exelvision_regs"
+owner = "core"
+address = 0x101A00F0
+size = 0x2
+  [[block.property]]
+  name = "writes"
+  offset = 0x0
+  width = 16
+  dir = "r"
+
+# 0F4-0F6: the Exelmouse (exl_raton.v, T353 D15): the USB mouse sink writes the pair (dx, then dy, which sends it) and the buttons. Signed 8 bit, right and up positive.
+[[block]]
+name = "mouse"
+module = "exelvision_regs"
+owner = "core"
+address = 0x101A00F4
+size = 0x3
+  [[block.property]]
+  name = "dx"
+  offset = 0x0
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "dy"
+  offset = 0x1
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "btn"
+  offset = 0x2
+  width = 8
+  dir = "w"

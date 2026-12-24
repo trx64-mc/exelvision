@@ -60,6 +60,24 @@ required = true
 put_op = "exelvision.put_7041"
 
 [[rom]]
+role = "Exeltel main CPU (TMS7040 internal ROM, optional)"
+names = ["exeltel_7040.bin", "exeltel_7040.rom"]
+sizes = [4096]
+put_op = "exelvision.put_7040"
+
+[[rom]]
+role = "Exeltel / Amper system ROM (64 KB, optional)"
+names = ["exeltel14.bin", "amper.bin", "exeltel.bin"]
+sizes = [65536]
+put_op = "exelvision.put_exeltel"
+
+[[rom]]
+role = "Exeltel speech ROM (16 KB, optional)"
+names = ["cm62312.bin", "speech.bin"]
+sizes = [16384]
+put_op = "exelvision.put_speechrom"
+
+[[rom]]
 role = "Exelmemoire CROS (8 KB, optional)"
 names = ["exelmemoire.rom", "exelmemoire.bin", "cros.bin"]
 sizes = [8192]
@@ -156,6 +174,14 @@ op = "exelvision.tape_play"
 label = "Tape: rewind"
 op = "exelvision.tape_rewind"
 
+[[task]]
+label = "Tape: record (before SAVE)"
+op = "exelvision.tape_rec"
+
+[[task]]
+label = "Tape: stop and save .k7"
+op = "exelvision.tape_save"
+
 [[media]]
 name = "Cartridge"
 state = "exelvision.cart"
@@ -171,6 +197,13 @@ eject_op = "exelvision.tape_eject"
 exts = ".k7"
 mount = "Load tape"
 mounted_tasks = "Tape: play / pause,Tape: rewind"
+
+[[media]]
+name = "Disk"
+state = "exelvision.disk"
+eject_op = "exelvision.disk_eject"
+exts = ".fd"
+mount = "Insert disk"
 
 [[media]]
 name = "Exelmemoire"
@@ -199,3 +232,21 @@ ext = ".k7"
   label = "Load tape"
   op = "exelvision.tape_load"
   bind = [ { arg = "path", file = true } ]
+
+[[filetype]]
+ext = ".fd"
+  [[filetype.action]]
+  label = "Insert disk"
+  op = "exelvision.disk_load"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+# ---- the Exelmouse (T353 D15): the base's USB mouse sink writes the pair to mouse.dx and mouse.dy (a write of dy sends it) and the buttons to mouse.btn
+[mouse]
+kind = "counters"
+reg_dx = "mouse.dx"
+reg_dy = "mouse.dy"
+reg_btn = "mouse.btn"
+clamp = 4000
+step = 127
+interval_ms = 2

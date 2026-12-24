@@ -12,6 +12,9 @@
 //   exelvision.put_cros the Exelmemoire's CROS (8 KB), through the loader; exelvision.put_exeldisk the EXL135's boot ROM (8 KB), into the DDR2 window of the machine
 //   exelvision.save     the picture on the screen as a BMP file shot_NNN.bmp in the core's folder (cores/exelvision/ beside the .cor, on the USB stick
 //                       or the SD card it was started from): file access through the base (svc fs), the frame buffer through the DDR2 window (svc io)
+//   exelvision.tape_rec, tape_save   the tape recorder (S9): start it before SAVE, stop it after; the symbols the gateware wrote into the DDR2 window are decoded into a .k7 file
+//                       (k7dec.h) in the core's folder, which is then the tape in the deck
+//   exelvision.disk_load, disk_eject   the EXL135's disk image (S10): a .fd of 655,360 bytes goes into the DDR2 window; the poll writes the changed image back to the file
 //   exelvision.frames   the frame counter of the gateware (machine.frames): it rises while the picture runs and stands while the menu has it frozen
 // The keyboard is the base's rawkeys engine (app/desc.toml [rawkeys]); the settings are bound to the registers cfg.flags0 and cfg.flags1 (reg_bind), so the library has no
 // code for them. Every operation is reachable over the network as every operation of the app is (the base's REST service: GET /v1/state, POST /v1/ops).
@@ -24,6 +27,8 @@
 #include "core_hooks.h"
 #include "drvtab.h"
 #include "bmp.h"
+#include "k7dec.h"
+#include "rom7042.inc"
 
 namespace {
 
@@ -31,8 +36,8 @@ const LibApi *g_api;
 
 enum { W = 384, H = 288, ROW = W * 2, DDR_WINDOW = 0x01000000 };
 // the machine's own window of the DDR2 (exelvision_ddr.v BASE 0x02000000): the app's ddr_write offset is the address minus DDR_WINDOW
-enum { MACHINE_WIN = 0x02000000 - DDR_WINDOW, WIN_EXELDISK = 0x12000 };
-enum { LD_ROM7020 = 0, LD_ROM7041 = 1, LD_CART = 2, LD_CROS = 3 };
+enum { MACHINE_WIN = 0x02000000 - DDR_WINDOW, WIN_EXELDISK = 0x12000, WIN_DISK = 0xC0000, WIN_REC = 0x160000, WIN_SYSROM = 0x40000, WIN_SPEECH = 0xA0000 };
+enum { LD_ROM7020 = 0, LD_ROM7041 = 1, LD_CART = 2, LD_CROS = 3, LD_ROM7040 = 4, LD_ROM7042 = 5 };
 uint8_t g_file[BMP565_HEADER + ROW * H];
 char g_frames[16];
 
@@ -185,6 +190,83 @@ bool load_at(uint8_t sel, uint32_t addr, const uint8_t *d, uint32_t n)
 
 bool load(uint8_t sel, const uint8_t *d, uint32_t n) { return load_at(sel, 0, d, n); }
 
+// ---- the 7042 (T353 D13): nobody has dumped the Exeltel's I/O CPU, so its firmware is made from the person's 7041 the way the source core's tools/hacer_7042.py does it (the
+// patches of its comments: command 01 without a parameter, the character set one place later, three Exeltel glyphs, the Exeltel's own commands 00-17 in the space of the
+// logo, and the Spanish letters of the Amper on CTL + key). The code of the new commands is rom7042.inc; the rest is done here on the person's bytes. tests/golden7042.inc
+// holds a synthetic 7041 and what the script makes of it: the two must agree byte for byte. false: this is not the 7041 the patches expect.
+bool build_7042(const uint8_t *in, uint8_t *r)
+{
+    memcpy(r, in, 4096);
+    static const uint8_t a361[7] = { 0xA7, 0x04, 0x04, 0xFC, 0x8E, 0xF1, 0x77 }, a2eb[4] = { 0x88, 0xF7, 0x22, 0x11 };
+    if (memcmp(r + 0x361, a361, 7) != 0 || memcmp(r + 0x2EB, a2eb, 4) != 0 || r[0x1D0] != 0x5D || r[0x1D1] != 0x0E || r[0x1D8] != 0xAA || r[0x1D9] != 0xF1 || r[0x1DA] != 0xE5) {
+        return false;
+    }
+    static const uint8_t ctl_ch[9] = { 7, 11, 19, 14, 27, 31, 45, 6, 25 }, ctl_code[9] = { 0x7C, 0x5C, 0x5B, 0x5D, 0x0F, 0x12, 0x15, 0x1C, 0x1A };
+    for (int i = 0; i < 9; i++) {
+        if (r[0x662 + ctl_ch[i]] != 0x5A) {
+            return false;
+        }
+    }
+    static const uint8_t f1[7] = { 0x52, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    memcpy(r + 0x361, f1, 7);
+    r[0x2ED] = 0x2C;                                                    // MOVD %>F722,R17 -> MOVD %>F72C,R17
+    static const uint8_t g19[10] = { 0x18, 0x08, 0x1E, 0x20, 0x20, 0x22, 0x1C, 0x00, 0x00, 0x00 }, g27[10] = { 0x00, 0x00, 0x1A, 0x26, 0x22, 0x22, 0x22, 0x00, 0x0C, 0x10 },
+                     g126[10] = { 0x00, 0x3C, 0x42, 0x99, 0xA1, 0xA1, 0x99, 0x42, 0x3C, 0x00 };
+    const uint32_t FONT = 0x72C;
+    memcpy(r + FONT + 10 * 19, g19, 10);
+    memcpy(r + FONT + 10 * 27, g27, 10);
+    memcpy(r + FONT + 10 * 126, g126, 10);
+    // the table of the commands, 24 entries at FC18, and the code at FC48
+    const uint32_t TABLA = 0xC18, CODIGO = 0xC48;
+    memcpy(r + CODIGO, k7042_code, sizeof k7042_code);
+    uint16_t nueva[24];
+    for (int i = 0; i < 14; i++) {
+        nueva[i] = (uint16_t)(r[0x1E5 + 2 * i] << 8 | r[0x1E6 + 2 * i]);
+    }
+    for (int i = 14; i < 24; i++) {
+        nueva[i] = 0xF1C7;                                              // RETS: nothing
+    }
+    nueva[0x0E] = nueva[0x0A];
+    nueva[0x07] = k7042_entry[0]; nueva[0x0C] = k7042_entry[1]; nueva[0x0D] = k7042_entry[2];
+    nueva[0x13] = k7042_entry[3]; nueva[0x15] = k7042_entry[4]; nueva[0x17] = k7042_entry[5];
+    for (int i = 0; i < 24; i++) {
+        r[TABLA + 2 * i] = (uint8_t)(nueva[i] >> 8);
+        r[TABLA + 2 * i + 1] = (uint8_t)nueva[i];
+    }
+    r[0x1D1] = 0x18;
+    r[0x1D9] = 0xFC; r[0x1DA] = 0x18;
+    r[0x1DE] = 0xFC; r[0x1DF] = 0x19;
+    // the Amper's Spanish letters, made of the letters of the 7041's own font (rows from the top, bit 7 the left column)
+    auto row = [&](int code, int k) { return r[FONT + (code - 1) * 10 + (9 - k)]; };
+    auto rev7 = [](uint8_t v) { uint8_t o = 0; for (int i = 0; i < 7; i++) { o |= (uint8_t)(((v >> i) & 1) << (6 - i)); } return o; };
+    struct Glyph { int code; uint8_t rows[10]; };
+    Glyph g[9];
+    const uint8_t E = 0x00;
+    const int A = 0x11 - 0, D = 0x15;
+    const uint8_t ag0 = row(A, 0), ag1 = row(A, 1), di0 = row(D, 0), di1 = row(D, 1), t0 = 0x1A, t1 = 0x2C;
+    int n = 0;
+    auto set = [&](int code) -> uint8_t * { g[n].code = code; return g[n++].rows; };
+    uint8_t *w;
+    w = set(0x0F); w[0] = ag0; w[1] = ag1; for (int k = 2; k < 10; k++) { w[k] = row('a', k); }
+    w = set(0x12); w[0] = ag0; w[1] = ag1; w[2] = E; for (int k = 3; k < 10; k++) { w[k] = row('i', k); }
+    w = set(0x15); w[0] = ag0; w[1] = ag1; for (int k = 2; k < 10; k++) { w[k] = row('o', k); }
+    w = set(0x1A); w[0] = di0; w[1] = di1; for (int k = 2; k < 10; k++) { w[k] = row('u', k); }
+    w = set(0x7C); w[0] = t0; w[1] = t1; for (int k = 2; k < 10; k++) { w[k] = row('n', k); }
+    w = set(0x5C); w[0] = t0; w[1] = t1; w[2] = E; w[3] = row('N', 1); w[4] = row('N', 3); w[5] = row('N', 4); w[6] = row('N', 5); w[7] = row('N', 7); w[8] = E; w[9] = E;
+    w = set(0x5D); for (int k = 0; k < 10; k++) { w[k] = rev7(row('?', 9 - k)); }
+    w = set(0x1C); w[0] = ag0; w[1] = ag1; for (int k = 2; k < 10; k++) { w[k] = row('u', k); }
+    w = set(0x5B); for (int k = 0; k < 10; k++) { w[k] = row('!', 9 - k); }
+    for (int i = 0; i < 9; i++) {                                       // all glyphs are made of the old font first, then written
+        for (int k = 0; k < 10; k++) {
+            r[FONT + (g[i].code - 1) * 10 + (9 - k)] = g[i].rows[k];
+        }
+    }
+    for (int i = 0; i < 9; i++) {
+        r[0x662 + ctl_ch[i]] = ctl_code[i];
+    }
+    return true;
+}
+
 int put_checked(int which, const OpArgs &a, OpOut &o)
 {
     if (a.len(0) != rom_size[which]) {
@@ -214,7 +296,65 @@ int put_checked(int which, const OpArgs &a, OpOut &o)
     return OPE_OK;
 }
 int put_7020(CoreCtx *, const OpArgs &a, OpOut &o) { return put_checked(ROM_7020, a, o); }
-int put_7041(CoreCtx *, const OpArgs &a, OpOut &o) { return put_checked(ROM_7041, a, o); }
+int put_7041(CoreCtx *, const OpArgs &a, OpOut &o)
+{
+    const int r = put_checked(ROM_7041, a, o);
+    if (r != OPE_OK) {
+        return r;
+    }
+    static uint8_t r42[4096];                                           // the Exeltel's I/O CPU, made of the 7041 (D13): loaded whether or not the Exeltel is on
+    if (!build_7042(a.p(0), r42)) {
+        return fail(o, "The 7042 could not be made of this 7041");
+    }
+    return load(LD_ROM7042, r42, 4096) ? OPE_OK : fail(o, "The machine did not take the 7042 (timeout)");
+}
+// The Exeltel's own ROMs (D8): the 7040, the 64 KB system ROM (the Exeltel's or the Amper's) and the speech ROM; sizes and SHA-1 as for the two CPUs
+struct RomSpec { const char *name; uint32_t size; const char *sha1[2]; };
+const RomSpec exeltel_roms[3] = {
+    { "Exeltel TMS7040 ROM (exeltel_7040.bin)", 4096, { "442a852eb68ef78974733d169084752a131de23d", nullptr } },
+    { "Exeltel / Amper system ROM (exeltel14.bin or amper.bin)", 65536, { "2cb4c784fba3aec52770999bb99a9a303269bf89", "3bff16542f8ac55b9841084ea38034132459facb" } },
+    { "Exeltel speech ROM (cm62312.bin)", 16384, { "03863087a071b8f22d36a52d18243f1c33e17ff7", nullptr } },
+};
+int put_exeltel_rom(int which, const OpArgs &a, OpOut &o)
+{
+    const RomSpec &r = exeltel_roms[which];
+    if (a.len(0) != r.size) {
+        int p = 0;
+        str_add(o.msg, o.msglen, &p, r.name);
+        str_add(o.msg, o.msglen, &p, " must be ");
+        str_num(o.msg, o.msglen, &p, r.size, 1);
+        str_add(o.msg, o.msglen, &p, " bytes");
+        return OPE_FAILED;
+    }
+    uint8_t h[20];
+    sha1(a.p(0), a.len(0), h);
+    char got[41];
+    hex(got, h);
+    if (strcmp(got, r.sha1[0]) != 0 && !(r.sha1[1] && strcmp(got, r.sha1[1]) == 0)) {
+        int p = 0;
+        str_add(o.msg, o.msglen, &p, r.name);
+        str_add(o.msg, o.msglen, &p, " is not the dump: SHA-1 ");
+        str_add(o.msg, o.msglen, &p, got);
+        str_add(o.msg, o.msglen, &p, ", expected ");
+        str_add(o.msg, o.msglen, &p, r.sha1[0]);
+        if (r.sha1[1]) {
+            str_add(o.msg, o.msglen, &p, " or ");
+            str_add(o.msg, o.msglen, &p, r.sha1[1]);
+        }
+        return OPE_FAILED;
+    }
+    if (which == 0) {
+        return load(LD_ROM7040, a.p(0), a.len(0)) ? OPE_OK : fail(o, "The machine did not take the ROM (timeout)");
+    }
+    if (!g_api->io) {
+        return fail(o, "No register window");
+    }
+    g_api->io->ddr_write(MACHINE_WIN + (which == 1 ? WIN_SYSROM : WIN_SPEECH), a.p(0), a.len(0));
+    return OPE_OK;
+}
+int put_7040(CoreCtx *, const OpArgs &a, OpOut &o) { return put_exeltel_rom(0, a, o); }
+int put_exeltel(CoreCtx *, const OpArgs &a, OpOut &o) { return put_exeltel_rom(1, a, o); }
+int put_speechrom(CoreCtx *, const OpArgs &a, OpOut &o) { return put_exeltel_rom(2, a, o); }
 int put_cros(CoreCtx *, const OpArgs &a, OpOut &o)
 {
     if (a.len(0) != 8192) {
@@ -239,6 +379,7 @@ int ctrl_hold(bool on, char *msg, int msglen);
 enum { CART_SLOT = 32768, CART_LOADED = 32256, TAPE_MAX = 0x20000, WIN_TAPE = 0x80000, MEMO_SIZE = 16384, CHUNK = 4096 };
 uint8_t g_chunk[CHUNK];
 char g_cart[64], g_tape[64], g_memo[48];
+bool g_rec_on;
 
 const char *base_name(const char *path)
 {
@@ -356,9 +497,91 @@ int tape_eject(CoreCtx *, const OpArgs &, OpOut &)
     g_tape[0] = 0;
     return OPE_OK;
 }
-const char *tape_state(CoreCtx *) { return g_tape[0] ? g_tape : "Empty"; }
+const char *tape_state(CoreCtx *) { return g_rec_on ? "Recording" : g_tape[0] ? g_tape : "Empty"; }
 int tape_play(CoreCtx *, const OpArgs &, OpOut &) { k7_button(1); return OPE_OK; }
 int tape_rewind(CoreCtx *, const OpArgs &, OpOut &) { k7_button(2); return OPE_OK; }
+
+// The tape recorder (S9). The gateware measures the intervals between the edges of the cassette line from `tape_rec` on and writes them as symbols into the window at 0x160000;
+// `tape_save` stops it, decodes the symbols (k7dec.h: the bytes of the ROM's write routine, block after block) and writes them as save_NNN.k7 into the core's folder. The new file
+// is then the tape in the deck, rewound: LOAD "1.NAME" reads back what SAVE wrote.
+int tape_rec(CoreCtx *, const OpArgs &, OpOut &o)
+{
+    if (!g_api->io) {
+        return fail(o, "No register window");
+    }
+    k7_button(4);
+    g_rec_on = true;
+    return OPE_OK;
+}
+int tape_save(CoreCtx *, const OpArgs &, OpOut &o)
+{
+    if (!g_api->io || !g_api->fs) {
+        return fail(o, "No register window or file service");
+    }
+    if (!g_rec_on) {
+        return fail(o, "Start the recording first (Tape: record), then SAVE in the machine");
+    }
+    k7_button(8);
+    uint32_t spins = 0;
+    while ((g_api->io->rd(reg(DRV_rec_status_ADDR)) & 1) && ++spins < 100000) {
+    }
+    g_rec_on = false;
+    const uint8_t st = g_api->io->rd(reg(DRV_rec_status_ADDR));
+    if (st & 1) {
+        return fail(o, "The recorder did not stop");
+    }
+    if (st & 2) {
+        return fail(o, "The recording window was full (more than 32 KB of tape): nothing saved");
+    }
+    const uint32_t count = (uint32_t)g_api->io->rd(reg(DRV_rec_count_ADDR)) | (uint32_t)g_api->io->rd(reg(DRV_rec_count_ADDR) + 1) << 8 |
+                           (uint32_t)g_api->io->rd(reg(DRV_rec_count_ADDR) + 2) << 16;
+    k7dec::Decoder d;
+    d.init(g_file, TAPE_MAX);                                           // g_file is the picture's buffer: the tape fits in it
+    for (uint32_t off = 0; off * 4 < count; off += CHUNK) {
+        const uint32_t nbytes = (count - off * 4 + 3) / 4 < CHUNK ? (count - off * 4 + 3) / 4 : CHUNK;
+        g_api->io->ddr_read(MACHINE_WIN + WIN_REC + off, g_chunk, nbytes);
+        for (uint32_t k = 0; k < nbytes * 4 && off * 4 + k < count; k++) {
+            d.feed(k7dec::sym(g_chunk, k));
+        }
+    }
+    d.feed(3);
+    if (d.full) {
+        return fail(o, "The tape is longer than 128 KB: nothing saved");
+    }
+    if (d.n == 0) {
+        return fail(o, "Nothing was recorded");
+    }
+    char dir[200], path[240];
+    if (!g_api->ctx || !g_api->ctx->core_folder(nullptr, dir, sizeof dir)) {
+        return fail(o, "Not started from a .cor: no core folder");
+    }
+    for (uint32_t n = 0; n < 1000; n++) {
+        int p = 0;
+        str_add(path, sizeof path, &p, dir);
+        str_add(path, sizeof path, &p, "/save_");
+        str_num(path, sizeof path, &p, n, 3);
+        str_add(path, sizeof path, &p, ".k7");
+        uint64_t sz;
+        bool isdir;
+        if (g_api->fs->stat(path, &sz, &isdir)) {
+            continue;
+        }
+        if (!g_api->fs->save(path, g_file, d.n)) {
+            return fail(o, "The medium refused the file");
+        }
+        for (uint32_t off = 0; off < d.n; off += CHUNK) {
+            g_api->io->ddr_write(MACHINE_WIN + WIN_TAPE + off, g_file + off, d.n - off < CHUNK ? d.n - off : CHUNK);
+        }
+        set_tape_len(d.n);
+        k7_button(2);
+        copy_name(g_tape, sizeof g_tape, path);
+        int q = 0;
+        str_add(o.msg, o.msglen, &q, "Saved ");
+        str_add(o.msg, o.msglen, &q, path);
+        return OPE_OK;
+    }
+    return fail(o, "save_000.k7 to save_999.k7 exist already");
+}
 
 // The Exelmemoire (T353 S11): its 16 KB battery RAM lives in the core's folder as exelmemoire.mem. At the first poll with the Exelmemoire on the file is read into the machine
 // (the machine is in reset until then: the poll runs while it is held, the loading happens before the first run of the program); afterwards the poll watches memo.writes and,
@@ -412,18 +635,18 @@ void memo_from_file()
         return true;
     });
 }
-int poll(CoreCtx *, const OpArgs &, OpOut &)
+void memo_poll()
 {
     if (!g_api->io || !(g_api->io->rd(reg(DRV_cfg_flags0_ADDR)) & 2)) {
         g_memo_state = MEMO_NEW;                                        // the Exelmemoire is off: the next time it is on, its file is read again
-        return OPE_OK;
+        return;
     }
     if (g_memo_state == MEMO_NEW) {
         memo_from_file();
         g_memo_seen = g_memo_stable = memo_writes();                    // what the loading wrote is not a change of the program's
         g_memo_dirty = false;
         g_memo_state = MEMO_RUN;
-        return OPE_OK;
+        return;
     }
     const uint16_t w = memo_writes();
     if (w != g_memo_seen) {
@@ -435,7 +658,6 @@ int poll(CoreCtx *, const OpArgs &, OpOut &)
             memo_to_file();
         }
     }
-    return OPE_OK;
 }
 const char *memo_state(CoreCtx *)
 {
@@ -446,6 +668,122 @@ const char *memo_state(CoreCtx *)
     int p = 0;
     str_add(g_memo, sizeof g_memo, &p, g_memo_dirty ? "Changed, not saved yet" : (memo_path(path, sizeof path) ? "In exelmemoire.mem" : "No core folder: not saved"));
     return g_memo;
+}
+
+// The EXL135's disk image (S10): the person's .fd file (655,360 bytes: 80 tracks x 2 sides x 16 sectors x 256) goes into the machine's DDR2 window at 0xC0000, where the block
+// provider of the gateware (exelvision_disk.v) serves the controller from. dsk.writes counts the blocks the controller wrote there; like the Exelmemoire, the image is written back
+// to the file when the count has stood still for a poll (the machine has stopped writing). The window is the only copy while the image is in the machine, so an eject writes back first.
+enum { DISK_SIZE = 655360 };
+char g_disk[64], g_disk_path[240];
+bool g_disk_wp, g_disk_dirty, g_disk_break, g_disk_failed;
+uint16_t g_disk_seen;
+uint16_t dsk_writes() { return (uint16_t)(g_api->io->rd(reg(DRV_dsk_writes_ADDR)) | g_api->io->rd(reg(DRV_dsk_writes_ADDR) + 1) << 8); }
+void disk_flags(bool mounted, bool wp) { g_api->io->wr(reg(DRV_cfg_flags2_ADDR), (uint8_t)((mounted ? 1 : 0) | (wp ? 2 : 0))); }
+bool disk_to_file()
+{
+    SvcFile *f = g_api->fs->open(g_disk_path, true);
+    if (!f) {
+        return false;
+    }
+    bool ok = true;
+    for (uint32_t off = 0; ok && off < DISK_SIZE; off += CHUNK) {
+        g_api->io->ddr_read(MACHINE_WIN + WIN_DISK + off, g_chunk, CHUNK);
+        ok = g_api->fs->write(f, off, g_chunk, CHUNK);
+    }
+    ok = ok && (!g_api->fs->sync || g_api->fs->sync(f));
+    g_api->fs->close(f);
+    return ok;
+}
+// the image back into its file when the machine changed it; false: it could not be written (the image stays dirty)
+bool disk_commit()
+{
+    if (!g_disk_dirty) {
+        return true;
+    }
+    if (g_disk_break) {                                                 // the negative control of the host test: a build that does not write the file
+        g_disk_dirty = false;
+        return true;
+    }
+    g_disk_failed = !disk_to_file();
+    g_disk_dirty = g_disk_failed;
+    return !g_disk_failed;
+}
+int disk_load(CoreCtx *, const OpArgs &a, OpOut &o)
+{
+    const char *path = a.s(0);
+    if (!g_api->io || !g_api->fs) {
+        return fail(o, "No register window or file service");
+    }
+    if (file_size(path) != DISK_SIZE) {
+        return fail(o, "An EXL135 disk image (.fd) is 655360 bytes");
+    }
+    if (!disk_commit()) {
+        return fail(o, "The disk in the drive could not be written back; it stays in");
+    }
+    SvcFile *f = g_api->fs->open(path, true);
+    const bool wp = !f || !g_api->fs->writable || !g_api->fs->writable(f);
+    if (f) {
+        g_api->fs->close(f);
+    }
+    disk_flags(false, false);                                           // out of the drive while the image is changed
+    const bool ok = read_chunks(path, DISK_SIZE, [](uint32_t off, const uint8_t *d, uint32_t n) {
+        g_api->io->ddr_write(MACHINE_WIN + WIN_DISK + off, d, n);
+        return true;
+    });
+    if (!ok) {
+        g_disk[0] = 0;
+        return fail(o, "The disk image could not be read");
+    }
+    g_disk_wp = wp;
+    g_disk_dirty = g_disk_failed = false;
+    g_disk_seen = dsk_writes();
+    int p = 0;
+    str_add(g_disk_path, sizeof g_disk_path, &p, path);
+    copy_name(g_disk, sizeof g_disk, path);
+    disk_flags(true, wp);
+    return OPE_OK;
+}
+int disk_eject(CoreCtx *, const OpArgs &, OpOut &o)
+{
+    if (!g_disk[0]) {
+        return OPE_OK;
+    }
+    if (!disk_commit()) {
+        return fail(o, "The disk could not be written back; it stays in");
+    }
+    disk_flags(false, false);
+    g_disk[0] = 0;
+    return OPE_OK;
+}
+void disk_poll()
+{
+    if (!g_disk[0] || g_disk_wp || !g_api->io) {
+        return;
+    }
+    const uint16_t w = dsk_writes();
+    if (w != g_disk_seen) {
+        g_disk_seen = w;
+        g_disk_dirty = true;
+    } else if (g_disk_dirty) {
+        disk_commit();
+    }
+}
+const char *disk_state(CoreCtx *)
+{
+    static char s[100];
+    if (!g_disk[0]) {
+        return "Empty";
+    }
+    int p = 0;
+    str_add(s, sizeof s, &p, g_disk);
+    str_add(s, sizeof s, &p, g_disk_failed ? " (NOT SAVED: write failed)" : g_disk_dirty ? " (changed, not saved yet)" : g_disk_wp ? " (write protected)" : "");
+    return s;
+}
+int poll(CoreCtx *, const OpArgs &, OpOut &)
+{
+    memo_poll();
+    disk_poll();
+    return OPE_OK;
 }
 
 // The table of the C64 keys (T353 S6): the text is generated from the same table as the gateware's (tools/gen_keymaps.py), shown in the base's message box
@@ -476,16 +814,23 @@ const LibOpDecl ops[] = {
     { "exelvision.put_7041", rom_arg, 1, put_7041 },
     { "exelvision.put_cros", rom_arg, 1, put_cros },
     { "exelvision.put_exeldisk", rom_arg, 1, put_exeldisk },
+    { "exelvision.put_7040", rom_arg, 1, put_7040 },
+    { "exelvision.put_exeltel", rom_arg, 1, put_exeltel },
+    { "exelvision.put_speechrom", rom_arg, 1, put_speechrom },
     { "exelvision.cart_load", path_arg, 1, cart_load },
     { "exelvision.cart_eject", nullptr, 0, cart_eject },
     { "exelvision.tape_load", path_arg, 1, tape_load },
     { "exelvision.tape_eject", nullptr, 0, tape_eject },
     { "exelvision.tape_play", nullptr, 0, tape_play },
     { "exelvision.tape_rewind", nullptr, 0, tape_rewind },
+    { "exelvision.tape_rec", nullptr, 0, tape_rec },
+    { "exelvision.tape_save", nullptr, 0, tape_save },
+    { "exelvision.disk_load", path_arg, 1, disk_load },
+    { "exelvision.disk_eject", nullptr, 0, disk_eject },
     { "exelvision.poll", nullptr, 0, poll },
     { "exelvision.keytable", nullptr, 0, keytable },
 };
-const LibStateDecl states[] = { { "exelvision.frames", frames }, { "exelvision.cart", cart_state }, { "exelvision.tape", tape_state }, { "exelvision.memo", memo_state } };
+const LibStateDecl states[] = { { "exelvision.frames", frames }, { "exelvision.cart", cart_state }, { "exelvision.tape", tape_state }, { "exelvision.memo", memo_state }, { "exelvision.disk", disk_state } };
 
 // ---- the core hooks (core_hooks.h; their meaning is MultiCore's coreapp/src/desc.h, CoreDesc::init and release)
 // init holds the machine, release lets it go. The base's Reset (the task "Reset", machine.cold_reset) is init, the reset-time settings, reset_ms of
@@ -534,6 +879,17 @@ extern "C" void exelvision_rom_expect(int which, const char *sha1_hex)
     }
 }
 
+// A seam for the host test: the SHA-1 the library computes, as 40 hex characters (the test makes its synthetic 7041 the "dump" with it).
+extern "C" void exelvision_sha1_hex(const uint8_t *d, uint32_t n, char *out41)
+{
+    uint8_t h[20];
+    sha1(d, n, h);
+    hex(out41, h);
+}
+
+// A seam for the host test: the negative control of the disk image's persistence (a build that does not write the image back must fail the check).
+extern "C" void exelvision_disk_break(int on) { g_disk_break = on != 0; }
+
 // A seam for the host test: the negative control of the Exelmemoire's persistence (a build that does not write the file must fail the check).
 extern "C" void exelvision_memo_break(int on) { g_memo_break = on != 0; }
 
@@ -544,9 +900,9 @@ extern "C" int exelvision_register(const LibApi *api, LibRecord *out)
     }
     g_api = api;
     out->ops = ops;
-    out->nops = 13;
+    out->nops = 20;
     out->states = states;
-    out->nstates = 4;
+    out->nstates = 5;
     out->export_list = exports;
     out->nexport_list = 1;
     return 0;

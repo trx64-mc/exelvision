@@ -40,6 +40,7 @@ Test files of the same commit (`test/` there, GPL as above), used by `cores/exel
 | `cores/exelvision/sim/cpu/gen_perif.py` | `test/gen_perif.py` | `fe21b83d0c33a62a2a5c3daff4c53afb6a0ba12cc0facadcd5d9587a50c5144b` | unchanged |
 | `cores/exelvision/sim/cpu/tms7000_ref.py` | `test/tms7000_ref.py` | `1aa21a61de17c27e2068fbb07b711ab75296a3b2047528818be9c1aa8e3298e3` | unchanged |
 | `cores/exelvision/sim/cpu/compara.py` | `test/compara.py` | `84c14276c041fa982f087b030e0ff96be08387e0d85a962d17812edb64cf03a5` | unchanged |
+| `cores/exelvision/app/tools/hacer_7042.py` | `tools/hacer_7042.py` | `410a77d09939f19eb1dca7620f8845ba3119e09133eb1af13544ce50dd6919e1` | unchanged |
 
 ## Changes
 

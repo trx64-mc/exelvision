@@ -66,6 +66,8 @@ class Project(unittest.TestCase):
                 desc, sdk = load(app + "/desc.toml"), load(app + "/sdk.toml")
                 self.assertEqual(desc["core"]["name"], load("cores/%s/core.toml" % cid)["name"], "desc.toml [core] name differs from core.toml name")
                 for lib in sdk.get("library", []):
+                    if lib.get("name") == "mouse":      # a shared library of the SDK (libs/shared.toml): its sources are the base's, not this app's
+                        continue
                     for src in lib.get("sources", []) + lib.get("headers", []):
                         self.assertTrue(exists("%s/lib/%s" % (app, src)), "sdk.toml names %s/lib/%s" % (app, src))
 
