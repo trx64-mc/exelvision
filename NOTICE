@@ -1,0 +1,11 @@
+Exelvision EXL100 core for TRX64U MultiCore
+Copyright (C) 2026 the authors of this repository, GPL-3.0-or-later (see LICENSE).
+
+Contains, with changes listed in PROVENANCE.md:
+  EXL 100 / Exeltel machine (TMS7000 CPUs, TAL004 glue, TMS3556 video, infrared keyboard, tape, EXL135 disk, modem, Exelmouse)
+    Copyright (C) 2026 Carlos Palmero (Shaeon), GPL-3.0-or-later, https://github.com/shaeon/exl100
+  fdc1772.v, floppy.v   Copyright (c) 2015 Till Harbaum, gyurco, GPL-3.0-or-later, https://github.com/mist-devel/fdc1772-verilator
+  TMS5220.vhd           Copyright (c) 2020 d18c7db, GPL-3.0-or-later, https://github.com/d18c7db/TMS5220_FPGA
+
+The kit components under blocks/ keep the notices they were imported with (blocks/<group>/<name>/).
+No ROM image, disk image or tape image of any third party is part of this repository. The person supplies the ROMs.
