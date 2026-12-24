@@ -15,6 +15,21 @@ yours: change the HDL, the app, the scripts and the workflow as you need. Nothin
 | `trx64.answers.toml` | the answers this project was made from; `trx64mc-cli init --answers trx64.answers.toml --non-interactive --store STORE DIR` makes it again |
 | `tests/` | the project's own checks (`bash tools/test.sh`) |
 
+## State (2026-12-24, T353 in TRX64U-MultiCore)
+
+The core is not built yet: `layer2_exelvision.v` is still the starter's test picture. What is in the tree and proven in simulation:
+
+| What | Where | Run |
+|---|---|---|
+| The machine of shaeon/exl100 (GPL-3.0-or-later), unchanged | `cores/exelvision/rtl/exl100/`, `PROVENANCE.md`, `NOTICE` | |
+| TMS7000 against the Python reference, 40 random programs (70x0 and 70x2) | `cores/exelvision/sim/cpu/` | `bash cores/exelvision/sim/cpu/run.sh` |
+| Both CPUs, mailbox, TAL004 decode, SRAM, TMS3556 bitmap picture against a reference from the VRAM, cartridge in block RAM and in a DDR2 model; own test programs, no third-party ROM | `cores/exelvision/sim/machine/` | `bash cores/exelvision/sim/machine/run.sh` |
+| The virtual MC14497: all 62 channels as datasheet frames | `cores/exelvision/sim/ir/` | `bash cores/exelvision/sim/ir/run.sh` |
+| Clock enables (dot 7.25 MHz, state 2.4576 MHz) and the DDR2 hub of the external memory | `cores/exelvision/rtl/exelvision_clken.v`, `exelvision_ddr.v` | the bench above |
+
+The benches need Verilator 5 and Python 3. No ROM, cartridge, disk or tape image of a third party is in this repository; the real ROMs
+(`exl100in.bin`, `exl100_7041.bin`, see the T353 spec D8) are the person's own and the first bench with them runs from a private folder.
+
 ## Local commands
 
 ```sh
