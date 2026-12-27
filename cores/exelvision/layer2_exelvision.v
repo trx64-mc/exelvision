@@ -10,7 +10,7 @@
 // (rtl/exelvision_jrd.v), the clock loads, the idle values below.
 // What this file fixes: a 352 x 200 picture, which stands in five places that change together: exelvision_pixw's COLS and LINES, exelvision_regs' PIX_W and
 // GEOM_LINES, exelvision_video's W and H, app/desc.toml [video] w and h, and W and H of app/lib/exelvision.cc. ID "EXEL", four buffers.
-// The large-core build (tools/build.sh) renames the module to `layer2`, the module the host top instantiates, and builds host and core flat as one bitstream
+// The large-core build (tools/build_core.sh) renames the module to `layer2`, the module the host top instantiates, and builds host and core flat as one bitstream
 // (a large core). What the core does not use sits at the idle value of the host's decoupler: no drive, no IEC, no cartridge port, no sound.
 // Network, USB and SD are the host's (the app uses them through the base); the way back to the host menu is the ICAP loader of the host top.
 `timescale 1ns / 1ps

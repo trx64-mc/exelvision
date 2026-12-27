@@ -3,9 +3,23 @@
 name = "Exelvision EXL100"
 cores = ["exelvision"]
 
+[releases]
+# this repository's own GitHub releases; publish_refs is empty while the core is only tested by hand: no pre-release from a push
+repository = ""
+tag_prefix = ""
+keep_prereleases = 10
+publish_refs = []
+
 [vivado]
-host = "none"
+# a rented server builds the bitstream (docs/upstream/runner-ephemeral.md)
+host = "ephemeral"
+runner_label = "trx64-vivado"
 image = "vivado-env:2024.1"
+# GitHub numeric user ids whose own pushes start Vivado without the approval of the environment `vivado`
+approvers = [682272]
 
 [registry]
 publish = false
+repository = "trx64-mc/registry"
+maintainer = "Jondalar"
+state = "experimental"

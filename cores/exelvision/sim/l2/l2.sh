@@ -26,7 +26,7 @@ cache="${1:-$ROOT/build/$id/l2}"; mkdir -p "$cache"; cache="$(cd "$cache" && pwd
 JOBS="${JOBS:-2}"
 command -v verilator > /dev/null || { echo "l2.sh: no verilator on the PATH"; exit 2; }
 
-(cd "$ROOT" && nice -n 15 bash tools/build.sh --stage-only) > "$cache/stage.log" 2>&1 || { tail -5 "$cache/stage.log"; echo "l2.sh: no stage"; exit 2; }
+(cd "$ROOT" && nice -n 15 bash tools/build_core.sh "$id" --stage-only) > "$cache/stage.log" 2>&1 || { tail -5 "$cache/stage.log"; echo "l2.sh: no stage"; exit 2; }
 stage="$ROOT/build/$id/stage"
 rtl=()
 while IFS= read -r f; do rtl+=("$stage/cores/$id/$f"); done < <(python3 -I -c '

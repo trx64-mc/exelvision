@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Timing of the Exelvision core's own clock (rtl/exelvision_pll.v; T353 D3). tools/large_core.tcl reads every *.xdc of the core's folder after the host's.
+# Timing of the Exelvision core's own clock (rtl/exelvision_pll.v; T353 D3). cores/exelvision/build.tcl reads every *.xdc of the core's folder after the host's.
 #
 # The PLL makes the machine's 29.0 MHz from the host's 100 MHz cpu_clk. Vivado derives it as a related clock (period ratio 100 : 29) and would time every
 # path between the domains against the worst edge pair. None of those paths is timed: the domains meet only where a synchronizer or a handshake

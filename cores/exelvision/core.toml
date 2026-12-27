@@ -1,10 +1,11 @@
 # The Exelvision EXL100 core: the EXL 100 / Exeltel machine of shaeon/exl100 on HDMI and the A/V port, its own app, network and USB/SD through the base, no drive.
-# One flat table: the large-core build (tools/build.sh reads features, defs, rtl, vhdl2008, include_dirs, data_files), the pack
+# One flat table: the large-core build (tools/build_core.sh reads features, defs, rtl, vhdl2008, include_dirs, data_files), the pack
 # (tools/pack_core.sh reads name, version, short, icon, install_dir, install_stage).
 id           = "exelvision"
 name         = "Exelvision EXL100"                 # the .cor manifest's name; app/desc.toml [core] name is the same text
 short        = "EXEL"
 version      = "0.1.1"
+parts        = ["t50", "t100"]
 experimental = true
 # the files the gateware reads besides this core's own: the rows of stage.toml (stage path = file of this repository; the build stages each
 # into build/exelvision/stage/). Only the files stage.toml and this table name are built.
