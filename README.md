@@ -29,6 +29,7 @@ the host's. Nothing here has run on the board yet; the real ROMs are the person'
 | Both CPUs, mailbox, TAL004 decode, SRAM, TMS3556 picture against a reference from the VRAM; cartridge in block RAM, in a DDR2 model, and the core's hybrid | `sim/machine/` | `bash cores/exelvision/sim/machine/run.sh` |
 | The virtual MC14497: all 62 channels as datasheet frames | `sim/ir/` | `bash cores/exelvision/sim/ir/run.sh` |
 | The input path: C64 matrix and USB tables against the generator's lists, the key sequencer, the app's key events, both joysticks and the port choice | `sim/keys/` | `bash cores/exelvision/sim/keys/run.sh` |
+| Typing with the real firmware: both keyboards, SHIFT, short and overlapping presses; checked is what the 7041 hands to the 7020 | `sim/type/` | `EXL_ROMS=<folder> bash cores/exelvision/sim/type/run.sh`, by hand (the ROMs are your own) |
 | The TMS5220 (VHDL-2008): GHDL analyses it, turns it into Verilog (`--synth`), a stream of our own makes it talk | `sim/speech/` | `bash cores/exelvision/sim/speech/run.sh` (the image `a8-ghdl`, or `ghdl` on the PATH) |
 | S9 tape save: the player of the machine (`exl_k7.v`) plays a .k7 of two blocks, the recorder (`exelvision_rec.v`) records the cassette line into a model of the DDR2 port, `app/lib/k7dec.h` decodes it: the bytes are the played ones | `sim/rec/` | `bash cores/exelvision/sim/rec/run.sh` |
 | S10 EXL135 disk: the machine's WD1770 against the block provider (`exelvision_disk.v`), the DDR2 hub and a model of the port: a sector read, a sector written in place, read back after a reset, a write protected image unchanged | `sim/disk/` | `bash cores/exelvision/sim/disk/run.sh` |
@@ -48,6 +49,10 @@ most 1,048,576 symbols (about 32 KB of data); the decoder takes the half periods
 
 The Exeltel / Amper: the app takes the 7040, the 64 KB system ROM and the speech ROM from the person's files, and builds the 7042 firmware from the 7041 as the source core does.
 The modem bridge to the network and the 64 KB Exelmemoire are not built. The Exelmouse: the registers and the base's mouse sink are wired (its sign convention is not proven: board step).
+
+Keyboard: every key press is sent whole, however short: the EXL's SHIFT, CTL or FCT as a key of its own, then the key (`exelvision_kbd.v`, `exelvision_keys.v`). On the C64 keyboard
+letters, digits, SHIFT + digit and the punctuation type what the key says; the EXL's accents come its own way: tap SHIFT, then the digit (2 é, 7 è, 9 ç, 0 à). On a USB keyboard:
+AZERTY by label, or by position.
 
 ## Local commands
 

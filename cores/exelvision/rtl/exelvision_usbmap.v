@@ -38,8 +38,10 @@ module exelvision_usbmap (input wire layout, input wire [1:0] plane, input wire 
             10'd33: entry = 8'h74;
             10'd34: entry = 8'h7C;
             10'd35: entry = 8'h47;
+            10'd36: entry = 8'h75;
             10'd37: entry = 8'h07;
             10'd38: entry = 8'h5E;
+            10'd39: entry = 8'h57;
             10'd40: entry = 8'hBB;
             10'd41: entry = 8'h8C;
             10'd42: entry = 8'h99;

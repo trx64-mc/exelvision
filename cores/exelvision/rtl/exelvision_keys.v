@@ -1,45 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The key sequencer of the virtual MC14497 (T353 D5). The real keyboard sends one key at a time: a key typed with SHIFT, CTL or FCT is the modifier
-// as a key of its own, about 100 ms, and then the key (the rule of shaeon/exl100's exl_ps2.v, GPL-3.0-or-later, written again for state input).
-// Input: the key now wanted (63 = none) and the three modifiers; SHIFT wins over CTL and CTL over FCT when several are down (one at a time, the
-// original's rule). Output: the channel for exl_ir_tx.v: the modifier alone while only it is down, the modifier and after T_MOD the key, the key alone.
-// A key that changes to another key is a new press (the modifier goes first again); a released key frees the channel at once.
+// The key sequencer of the virtual MC14497 (T353 D5). The real keyboard sends one key at a time, and SHIFT, CTL and FCT are keys of their own that count for the next key: the
+// person presses and releases them before the key. So every key press here is a job of its own, {modifier or none, key}, and is sent whole, however short the press was:
+// the modifier for T_SEND and its release, then the key for T_SEND (longer while the key is held) and its release. Presses that come meanwhile wait in a queue of eight.
+// T_SEND holds one frame of exl_ir_tx.v (11 ms); T_GAP holds what that sender needs after a key (3 ms, the frame of channel 62 = released, 60 ms of silence).
+// Output: the channel for exl_ir_tx.v (63 = none); busy = a job is on its way (the joystick on the same receiver waits).
 `timescale 1ns / 1ps
 module exelvision_keys #(
     parameter integer CLK_HZ = 29000000,
-    parameter integer MOD_MS = 100
+    parameter integer SEND_US = 20000,
+    parameter integer GAP_US = 80000
 ) (
     input  wire       clk,
     input  wire       rst,
-    input  wire [5:0] key,
-    input  wire       shift,
-    input  wire       ctl,
-    input  wire       fct,
-    output reg  [5:0] canal = 6'd63
+    input  wire       push,             // one clock: a press
+    input  wire [5:0] push_mod,         // 63: without a modifier
+    input  wire [5:0] push_key,
+    input  wire       held,             // the key of the last push is still down
+    output reg  [5:0] canal = 6'd63,
+    output wire       busy
 );
-    localparam [31:0] T_MOD = (CLK_HZ / 1000) * MOD_MS;
-    wire [5:0] mod = shift ? 6'd32 : ctl ? 6'd8 : fct ? 6'd15 : 6'd63;
-    localparam [1:0] S_IDLE = 2'd0, S_MOD = 2'd1, S_KEY = 2'd2;
-    reg [1:0]  s = S_IDLE;
-    reg [5:0]  sent = 6'd63;
+    localparam [31:0] T_SEND = (CLK_HZ / 1000000) * SEND_US, T_GAP = (CLK_HZ / 1000000) * GAP_US;
+    localparam [2:0] S_IDLE = 3'd0, S_MOD = 3'd1, S_MGAP = 3'd2, S_KEY = 3'd3, S_GAP = 3'd4;
+    reg [11:0] q [0:7];
+    reg [3:0]  wp = 4'd0, rp = 4'd0;
+    wire       empty = wp == rp, full = wp == {~rp[3], rp[2:0]};
+    wire [11:0] hd = q[rp[2:0]];
+    reg [2:0]  s = S_IDLE;
+    reg [5:0]  key = 6'd63;
     reg [31:0] t = 32'd0;
+    assign busy = s != S_IDLE || !empty;
     always @(posedge clk) begin
-        if (rst) begin
-            s <= S_IDLE; canal <= 6'd63; sent <= 6'd63; t <= 32'd0;
-        end else case (s)
-        S_IDLE: begin
-            if (key == 6'd63) canal <= mod;
-            else if (mod == 6'd63) begin canal <= key; sent <= key; s <= S_KEY; end
-            else begin canal <= mod; sent <= key; t <= T_MOD; s <= S_MOD; end
+        if (push && !full) q[wp[2:0]] <= {push_mod, push_key};
+        if (rst) begin wp <= 4'd0; rp <= 4'd0; s <= S_IDLE; canal <= 6'd63; t <= 32'd0; end
+        else begin
+            if (push && !full) wp <= wp + 4'd1;
+            if (t != 32'd0) t <= t - 32'd1;
+            else case (s)
+            S_IDLE: if (!empty) begin
+                rp <= rp + 4'd1; key <= hd[5:0]; t <= T_SEND;
+                if (hd[11:6] != 6'd63) begin canal <= hd[11:6]; s <= S_MOD; end
+                else begin canal <= hd[5:0]; s <= S_KEY; end
+            end
+            S_MOD:  begin canal <= 6'd63; t <= T_GAP; s <= S_MGAP; end
+            S_MGAP: begin canal <= key; t <= T_SEND; s <= S_KEY; end
+            S_KEY:  if (!held || !empty) begin canal <= 6'd63; t <= T_GAP; s <= S_GAP; end
+            default: s <= S_IDLE;
+            endcase
         end
-        S_MOD: begin
-            if (key != sent) s <= S_IDLE;
-            else if (t == 32'd0) begin canal <= key; s <= S_KEY; end
-            else t <= t - 32'd1;
-        end
-        default: begin   // S_KEY
-            if (key != sent) begin canal <= 6'd63; s <= S_IDLE; end
-        end
-        endcase
     end
 endmodule

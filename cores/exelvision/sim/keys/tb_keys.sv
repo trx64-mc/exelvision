@@ -2,7 +2,7 @@
 // Bench of the input path of the Exelvision core (T353 D5, D6; scenarios S6 and S7), in four parts:
 //   1. the C64 matrix table (rtl/exelvision_c64map.v) against sim/keys/c64map.exp, every key without and with the C64's SHIFT
 //   2. the USB tables (rtl/exelvision_usbmap.v) against sim/keys/usbmap.exp, every entry of both layouts
-//   3. the key sequencer (rtl/exelvision_keys.v): a modifier is a key of its own for 100 ms before the key, a key alone goes at once, a change of key is a new press
+//   3. the key sequencer (rtl/exelvision_keys.v): every press is sent whole, a modifier and its release before the key, a held key stays (typing with the real firmware: sim/type)
 //   4. the whole path in exelvision_machine.v: the app's key events (cmd 3: release, usage), the C64 matrix, the two joysticks with the choice of port, the priorities
 // The expected files are written by app/tools/gen_keymaps.py from the same tables as the gateware, so 1 and 2 prove that the generated Verilog is the table; the tables'
 // own content (every channel reachable, no channel twice) is checked there and by tests/test_keymaps.py.
@@ -21,9 +21,12 @@ module tb_keys;
     reg ul = 1'b0; reg [1:0] up = 2'd0; reg [6:0] uc = 7'd0; wire [7:0] ue;
     exelvision_usbmap umap (.layout(ul), .plane(up), .code(uc), .entry(ue));
 
-    // ---- 3. the sequencer, with a short modifier time (1 ms) to keep the bench short
-    reg [5:0] s_key = 6'd63; reg s_shift = 1'b0, s_ctl = 1'b0, s_fct = 1'b0, s_rst = 1'b1; wire [5:0] s_canal;
-    exelvision_keys #(.CLK_HZ(29000000), .MOD_MS(1)) seq (.clk(clk), .rst(s_rst), .key(s_key), .shift(s_shift), .ctl(s_ctl), .fct(s_fct), .canal(s_canal));
+    // ---- 3. the sequencer, with short times (1 ms) to keep the bench short
+    reg s_push = 1'b0, s_held = 1'b0, s_rst = 1'b1; reg [5:0] s_mod = 6'd63, s_key = 6'd63; wire [5:0] s_canal; wire s_busy;
+    exelvision_keys #(.CLK_HZ(29000000), .SEND_US(1000), .GAP_US(1000)) seq (.clk(clk), .rst(s_rst), .push(s_push), .push_mod(s_mod), .push_key(s_key), .held(s_held), .canal(s_canal), .busy(s_busy));
+    reg [5:0] s_last = 6'd63; integer s_n = 0; reg [5:0] s_log [0:63];
+    always @(posedge clk) begin s_last <= s_canal; if (s_canal != s_last) begin s_log[s_n] = s_canal; s_n = s_n + 1; end end
+    task job(input [5:0] mo, input [5:0] k); begin @(posedge clk); s_mod <= mo; s_key <= k; s_push <= 1'b1; @(posedge clk); s_push <= 1'b0; end endtask
 
     // ---- 4. the machine's input path
     reg m_rst = 1'b1;
@@ -39,7 +42,7 @@ module tb_keys;
         begin @(posedge clk); cmd <= c; cmd_d <= d; cmd_v <= 1'b1; @(posedge clk); cmd_v <= 1'b0; end
     endtask
     task usb(input rel, input [6:0] code);
-        begin send(8'd3, {56'd0, rel, code}); repeat (6) @(posedge clk); end
+        begin send(8'd3, {56'd0, rel, code}); repeat (rel ? 3000000 : 43500) @(posedge clk); end      // a press: past the table's 1 ms; a release: past the gap
     endtask
     task expect_canal(input [5:0] want, input [8*90-1:0] what);
         begin
@@ -87,24 +90,15 @@ module tb_keys;
         $display("PASS USB tables: %0d entries of AZERTY by label and by position equal the table", n);
         // ---- 3
         repeat (4) @(posedge clk); s_rst = 1'b0; repeat (4) @(posedge clk);
-        s_key = 6'd24; repeat (4) @(posedge clk);
-        if (s_canal !== 6'd24) begin $display("FAIL: a key alone: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: a key alone is sent at once");
-        s_key = 6'd63; repeat (4) @(posedge clk);
-        if (s_canal !== 6'd63) begin $display("FAIL: release: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: a released key frees the channel");
-        s_shift = 1'b1; repeat (4) @(posedge clk);
-        if (s_canal !== 6'd32) begin $display("FAIL: SHIFT alone: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: SHIFT alone is the key 32");
-        s_key = 6'd24; repeat (10) @(posedge clk);
-        if (s_canal !== 6'd32) begin $display("FAIL: SHIFT first: %0d", s_canal); errors = errors + 1; end
-        repeat (29500) @(posedge clk);
-        if (s_canal !== 6'd24) begin $display("FAIL: key after the modifier time: %0d", s_canal); errors = errors + 1; end
-        else $display("PASS sequencer: SHIFT + A: the modifier as a key of its own, then the key (1 ms in this bench, 100 ms in the core)");
-        s_key = 6'd63; repeat (4) @(posedge clk);
-        if (s_canal !== 6'd32) begin $display("FAIL: key released while SHIFT is held: %0d", s_canal); errors = errors + 1; end
-        s_shift = 1'b0; s_ctl = 1'b1; s_key = 6'd47; repeat (29500) @(posedge clk); repeat (10) @(posedge clk);
-        if (s_canal !== 6'd47) begin $display("FAIL: CTL + D: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: CTL + D");
-        s_key = 6'd33; repeat (10) @(posedge clk);
-        if (s_canal !== 6'd8) begin $display("FAIL: a new key under CTL starts with the modifier again: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: a change of key is a new press (the modifier goes first again)");
-        s_ctl = 1'b0; s_key = 6'd63; repeat (10) @(posedge clk);
+        job(6'd63, 6'd24); job(6'd32, 6'd20); job(6'd8, 6'd47);                            // three presses at once, none of them held
+        wait (!s_busy); repeat (4) @(posedge clk);
+        if (s_n !== 10 || s_log[0] !== 24 || s_log[1] !== 63 || s_log[2] !== 32 || s_log[3] !== 63 || s_log[4] !== 20 || s_log[5] !== 63 || s_log[6] !== 8 || s_log[7] !== 63 || s_log[8] !== 47 || s_log[9] !== 63)
+            begin $display("FAIL: the queue: %0d changes", s_n); errors = errors + 1; end
+        else $display("PASS sequencer: three presses, each whole: the modifier and its release, the key and its release");
+        s_held = 1'b1; job(6'd63, 6'd24); repeat (290000) @(posedge clk);
+        if (s_canal !== 6'd24) begin $display("FAIL: a held key: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: a held key stays");
+        s_held = 1'b0; repeat (4) @(posedge clk);
+        if (s_canal !== 6'd63) begin $display("FAIL: release: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: and is let go");
         // ---- 4
         repeat (4) @(posedge clk); m_rst = 1'b0; repeat (20) @(posedge clk);
         // the USB keyboard by label: the key at the US Q position is labelled A on an AZERTY keyboard
@@ -131,16 +125,16 @@ module tb_keys;
         // reset clears the keys that are down
         usb(0, 7'h14); m_rst = 1'b1; repeat (4) @(posedge clk); m_rst = 1'b0; repeat (20) @(posedge clk);
         expect_canal(6'd63, "a reset of the machine lets go of the keys");
-        // the C64 keyboard: the app's keyboard has none down, so the matrix is used; the app's key wins over the matrix
-        m_keys = 64'd0; m_keys[10] = 1'b1; repeat (10) @(posedge clk);                       // A (col 1 row 2)
+        // the C64 keyboard: and both keyboards at once: the presses go out one after the other, the last one stays
+        m_keys = 64'd0; m_keys[10] = 1'b1; repeat (160000) @(posedge clk);                       // A (col 1 row 2)
         if (canal_kb !== 6'd24) begin $display("FAIL: C64 A: %0d", canal_kb); errors = errors + 1; end else $display("PASS C64 keyboard: A is the EXL's key 24");
         usb(0, 7'h14); usb(0, 7'h05);                                                         // the app's keys: usage 0x05 = EXL 46 (B)
-        repeat (6) @(posedge clk);
-        if (canal_kb !== 6'd46) begin $display("FAIL: USB over C64: %0d", canal_kb); errors = errors + 1; end else $display("PASS the app's key wins over the matrix");
+        repeat (7000000) @(posedge clk);                                                      // after the two before it
+        if (canal_kb !== 6'd46) begin $display("FAIL: USB over C64: %0d", canal_kb); errors = errors + 1; end else $display("PASS the last press counts, of either keyboard");
         usb(1, 7'h14); usb(1, 7'h05); m_keys = 64'd0;
-        m_restore = 1'b1; repeat (10) @(posedge clk);
+        repeat (6000000) @(posedge clk); m_restore = 1'b1; repeat (160000) @(posedge clk);
         if (canal_kb !== 6'd9) begin $display("FAIL: RESTORE is the LOCK key: %0d", canal_kb); errors = errors + 1; end else $display("PASS C64 RESTORE is the EXL's LOCK key (9)");
-        m_restore = 1'b0;
+        m_restore = 1'b0; repeat (3000000) @(posedge clk);
         // the joysticks: bit 0 up, 1 down, 2 left, 3 right, 4 fire; the orange one on port 1 goes with the keyboard, the white one on port 2 is the second receiver
         repeat (10) @(posedge clk);
         j1 = 5'b00001; j2 = 5'b00100; repeat (10) @(posedge clk);

@@ -78,9 +78,6 @@ module exelvision_machine #(
 
     // ---------------------------------------------------------------- the words of the register block
     reg  [63:0] cfg = 64'd0;
-    reg  [127:0] down = 128'd0;           // the USB keys that are down: bit n = the usage n; 120 + b = bit b of the modifier byte
-    reg  [6:0]  last = 7'd0;
-    reg         last_v = 1'b0;
     reg         k7_play = 1'b0, k7_rew = 1'b0, rec_start = 1'b0, rec_stop = 1'b0, ms_stb = 1'b0;
     reg  [8:0]  ms_x = 9'd0, ms_y = 9'd0;
     reg  [1:0]  ms_b = 2'd0;
@@ -94,7 +91,6 @@ module exelvision_machine #(
     reg  [2:0]  m2_wait = 3'd0;
     wire [7:0]  m2_q;
     always @(posedge clk) begin
-        if (rst) begin down <= 128'd0; last_v <= 1'b0; end
         ld_wr <= 1'b0; cros_wr <= 1'b0; xt_wr <= 1'b0; k7_play <= 1'b0; k7_rew <= 1'b0; rec_start <= 1'b0; rec_stop <= 1'b0; ms_stb <= 1'b0; m2_we <= 1'b0; rsp_v <= 1'b0;
         if (cmd_v) case (cmd)
             8'd1: begin
@@ -108,11 +104,6 @@ module exelvision_machine #(
                 endcase
             end
             8'd2: cfg <= cmd_d;
-            8'd3: begin
-                down[cmd_d[6:0]] <= !cmd_d[7];
-                if (cmd_d[7]) begin if (last_v && last == cmd_d[6:0]) last_v <= 1'b0; end
-                else if (cmd_d[6:0] < 7'd120) begin last <= cmd_d[6:0]; last_v <= 1'b1; end
-            end
             8'd4: begin k7_play <= cmd_d[0]; k7_rew <= cmd_d[1]; rec_start <= cmd_d[2]; rec_stop <= cmd_d[3]; end
             8'd6: begin ms_x <= cmd_d[8:0]; ms_y <= cmd_d[17:9]; ms_b <= cmd_d[19:18]; ms_stb <= 1'b1; end
             8'd5: begin m2_addr <= cmd_d[21:8]; m2_din <= cmd_d[7:0]; m2_we <= cmd_d[24]; m2_wait <= 3'd3; end
@@ -140,25 +131,12 @@ module exelvision_machine #(
         k_a <= keys_in; k_b <= k_a; k_c <= k_b; if (k_b == k_c) k_q <= k_c;
         j_a <= joy_in;  j_b <= j_a; j_c <= j_b; if (j_b == j_c) j_q <= j_c;
     end
-    wire [5:0] c_key; wire c_shift, c_ctl, c_fct;
-    exelvision_c64map c64map (.keys(k_q), .key(c_key), .shift(c_shift), .ctl(c_ctl), .fct(c_fct));
-    // the USB keyboard: the key last pressed and the modifiers; the layout (cfg bit 12: 0 AZERTY by label, 1 by position) and the plane (plain, SHIFT, AltGr)
-    // give the EXL key and what the EXL's SHIFT must be (0 off, 1 on, 2 as the keyboard's)
-    wire        k_shift = down[121] | down[125], k_ctl = down[120] | down[124], k_alt = down[122], k_altgr = down[126];
-    wire [1:0]  plane = k_altgr ? 2'd2 : k_shift ? 2'd1 : 2'd0;
-    reg  [7:0]  ent = 8'hC0;
-    wire [7:0]  ent_w;
-    exelvision_usbmap umap (.layout(cfg[12]), .plane(plane), .code(last), .entry(ent_w));
-    always @(posedge clk) ent <= last_v ? ent_w : 8'hFF;           // {mode[1:0], channel[5:0]}; 63 = none
-    wire [5:0]  u_key = ent[5:0];
-    wire        u_shift = (ent[7:6] == 2'd1) || (ent[7:6] == 2'd2 && k_shift) || (u_key == 6'd63 && k_shift);
-    wire        u_ctl = k_ctl, u_fct = k_alt;
-    // the app's keyboard first, the C64's when the app's has no key and no modifier; RESTORE is the LOCK key
-    wire        u_any = (u_key != 6'd63) || k_shift || k_ctl || k_alt;
-    wire [5:0]  w_key = u_any ? u_key : (c_key != 6'd63) ? c_key : j_q[11] ? 6'd9 : 6'd63;
-    wire        w_shift = u_any ? u_shift : c_shift, w_ctl = u_any ? u_ctl : c_ctl, w_fct = u_any ? u_fct : c_fct;
-    wire [5:0]  canal_key;
-    exelvision_keys #(.CLK_HZ(CLK_HZ)) keys (.clk(clk), .rst(rst), .key(w_key), .shift(w_shift), .ctl(w_ctl), .fct(w_fct), .canal(canal_key));
+    // the presses of both keyboards (exelvision_kbd.v; the USB keyboard's are the words of command 3), each sent whole (exelvision_keys.v)
+    wire        kp, kheld, kbusy;
+    wire [5:0]  kp_mod, kp_key, canal_key;
+    exelvision_kbd #(.CLK_HZ(CLK_HZ)) kbd (.clk(clk), .rst(rst), .keys(k_q), .restore(j_q[11]), .ev(cmd_v && cmd == 8'd3), .ev_code(cmd_d[7:0]), .layout(cfg[12]),
+        .push(kp), .push_mod(kp_mod), .push_key(kp_key), .held(kheld));
+    exelvision_keys #(.CLK_HZ(CLK_HZ)) keys (.clk(clk), .rst(rst), .push(kp), .push_mod(kp_mod), .push_key(kp_key), .held(kheld), .canal(canal_key), .busy(kbusy));
     // joystick bits: 0 up, 1 down, 2 left, 3 right, 4 fire; fire is the space bar (channel 6), the diagonals are the channels of the source core
     function [5:0] canal_joy(input [4:0] j);
         casez ({j[4], j[0], j[1], j[2], j[3]})       // fire, up, down, left, right
@@ -177,7 +155,7 @@ module exelvision_machine #(
     wire [5:0] cj1 = canal_joy(j_q[4:0]), cj2 = canal_joy(j_q[9:5]);
     wire [5:0] canal_orange = orange_p2 ? cj2 : cj1;
     wire [5:0] canal_white  = orange_p2 ? cj1 : cj2;
-    wire [5:0] canal_kb = (canal_key != 6'd63) ? canal_key : canal_orange;
+    wire [5:0] canal_kb = kbusy ? canal_key : canal_orange;       // one receiver: the joystick waits while a key is sent
 
     // ---------------------------------------------------------------- the machine
     wire        mem_req, mem_we, mem_ack, k7_mem_rd, k7_mem_ack, vsm_rd, vsm_ack;

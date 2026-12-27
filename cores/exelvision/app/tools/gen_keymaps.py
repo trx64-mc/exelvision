@@ -17,7 +17,7 @@ CORE = os.path.abspath(os.path.join(HERE, "..", ".."))
 EXL = {}
 for ch, c in zip((20, 28, 29, 52, 60, 21, 53, 22, 30, 23), "1234567890"):
     EXL[c] = (ch, 0)
-for c, v in {"&": (20, 1), "é": (28, 1), '"': (29, 1), "'": (52, 1), "(": (60, 1), "$": (21, 1), "!": (22, 1), "ç": (30, 1),
+for c, v in {"&": (20, 1), "é": (28, 1), '"': (29, 1), "'": (52, 1), "(": (60, 1), "$": (21, 1), "è": (53, 1), "à": (23, 1), "!": (22, 1), "ç": (30, 1),
              "_": (7, 0), "-": (7, 1), "/": (11, 0), ":": (11, 1), "?": (14, 0), ",": (14, 1), "+": (19, 0), "=": (19, 1), ".": (27, 0), ";": (27, 1),
              "#": (31, 0), ")": (31, 1), "<": (35, 0), "[": (35, 1), ">": (43, 0), "]": (43, 1), "~": (51, 0), "^": (51, 1),
              "*": (54, 0), "\\": (54, 1), "%": (61, 0), "@": (61, 1)}.items():
@@ -62,6 +62,11 @@ def c64_table():
     put(55, (11, OFF), (14, OFF))
     put(56, (EXL["1"][0], FOLLOW)); put(57, (CH["TAB"], FOLLOW)); put(59, (EXL["2"][0], FOLLOW)); put(60, (CH["SPACE"], FOLLOW)); put(62, f(LETTER["Q"]))
     put(63, (CH["ESC"], FOLLOW))
+    # SHIFT + a digit types what the C64's key says ("!" on 1 ... ")" on 9), as the other punctuation does. The EXL's own signs of these keys (e-acute, e-grave ...) come the
+    # EXL's way: SHIFT pressed and let go, then the digit.
+    for d, c in zip("123456789", "!\"#$%&'()"):
+        i = next(k for k, (e, _) in t.items() if e == (EXL[d][0], FOLLOW))
+        t[i] = (t[i][0], char(c))
     return t
 
 

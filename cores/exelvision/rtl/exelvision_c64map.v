@@ -34,29 +34,36 @@ module exelvision_c64map (
                 7'd7: begin kc = 6'd3; km = 2'd0; end
                 7'd71: begin kc = 6'd1; km = 2'd0; end
                 7'd8: begin kc = 6'd29; km = 2'd2; end
+                7'd72: begin kc = 6'd31; km = 2'd0; end
                 7'd9: begin kc = 6'd48; km = 2'd2; end
                 7'd10: begin kc = 6'd24; km = 2'd2; end
                 7'd11: begin kc = 6'd52; km = 2'd2; end
+                7'd75: begin kc = 6'd21; km = 2'd1; end
                 7'd12: begin kc = 6'd0; km = 2'd2; end
                 7'd13: begin kc = 6'd40; km = 2'd2; end
                 7'd14: begin kc = 6'd5; km = 2'd2; end
                 7'd16: begin kc = 6'd60; km = 2'd2; end
+                7'd80: begin kc = 6'd61; km = 2'd0; end
                 7'd17: begin kc = 6'd13; km = 2'd2; end
                 7'd18: begin kc = 6'd47; km = 2'd2; end
                 7'd19: begin kc = 6'd21; km = 2'd2; end
+                7'd83: begin kc = 6'd20; km = 2'd1; end
                 7'd20: begin kc = 6'd26; km = 2'd2; end
                 7'd21: begin kc = 6'd55; km = 2'd2; end
                 7'd22: begin kc = 6'd36; km = 2'd2; end
                 7'd23: begin kc = 6'd10; km = 2'd2; end
                 7'd24: begin kc = 6'd53; km = 2'd2; end
+                7'd88: begin kc = 6'd52; km = 2'd1; end
                 7'd25: begin kc = 6'd44; km = 2'd2; end
                 7'd26: begin kc = 6'd39; km = 2'd2; end
                 7'd27: begin kc = 6'd22; km = 2'd2; end
+                7'd91: begin kc = 6'd60; km = 2'd1; end
                 7'd28: begin kc = 6'd46; km = 2'd2; end
                 7'd29: begin kc = 6'd34; km = 2'd2; end
                 7'd30: begin kc = 6'd41; km = 2'd2; end
                 7'd31: begin kc = 6'd18; km = 2'd2; end
                 7'd32: begin kc = 6'd30; km = 2'd2; end
+                7'd96: begin kc = 6'd31; km = 2'd1; end
                 7'd33: begin kc = 6'd57; km = 2'd2; end
                 7'd34: begin kc = 6'd50; km = 2'd2; end
                 7'd35: begin kc = 6'd23; km = 2'd2; end
@@ -87,8 +94,10 @@ module exelvision_c64map (
                 7'd55: begin kc = 6'd11; km = 2'd0; end
                 7'd119: begin kc = 6'd14; km = 2'd0; end
                 7'd56: begin kc = 6'd20; km = 2'd2; end
+                7'd120: begin kc = 6'd22; km = 2'd1; end
                 7'd57: begin kc = 6'd16; km = 2'd2; end
                 7'd59: begin kc = 6'd28; km = 2'd2; end
+                7'd123: begin kc = 6'd29; km = 2'd1; end
                 7'd60: begin kc = 6'd6; km = 2'd2; end
                 7'd62: begin kc = 6'd56; km = 2'd2; end
                 7'd63: begin kc = 6'd12; km = 2'd2; end
@@ -101,30 +110,23 @@ module exelvision_c64map (
                         6'd4: begin kc = 6'd63; km = 2'd0; end
                         6'd5: begin kc = 6'd63; km = 2'd0; end
                         6'd6: begin kc = 6'd63; km = 2'd0; end
-                        6'd8: begin kc = 6'd29; km = 2'd2; end
                         6'd9: begin kc = 6'd48; km = 2'd2; end
                         6'd10: begin kc = 6'd24; km = 2'd2; end
-                        6'd11: begin kc = 6'd52; km = 2'd2; end
                         6'd12: begin kc = 6'd0; km = 2'd2; end
                         6'd13: begin kc = 6'd40; km = 2'd2; end
                         6'd14: begin kc = 6'd5; km = 2'd2; end
-                        6'd16: begin kc = 6'd60; km = 2'd2; end
                         6'd17: begin kc = 6'd13; km = 2'd2; end
                         6'd18: begin kc = 6'd47; km = 2'd2; end
-                        6'd19: begin kc = 6'd21; km = 2'd2; end
                         6'd20: begin kc = 6'd26; km = 2'd2; end
                         6'd21: begin kc = 6'd55; km = 2'd2; end
                         6'd22: begin kc = 6'd36; km = 2'd2; end
                         6'd23: begin kc = 6'd10; km = 2'd2; end
-                        6'd24: begin kc = 6'd53; km = 2'd2; end
                         6'd25: begin kc = 6'd44; km = 2'd2; end
                         6'd26: begin kc = 6'd39; km = 2'd2; end
-                        6'd27: begin kc = 6'd22; km = 2'd2; end
                         6'd28: begin kc = 6'd46; km = 2'd2; end
                         6'd29: begin kc = 6'd34; km = 2'd2; end
                         6'd30: begin kc = 6'd41; km = 2'd2; end
                         6'd31: begin kc = 6'd18; km = 2'd2; end
-                        6'd32: begin kc = 6'd30; km = 2'd2; end
                         6'd33: begin kc = 6'd57; km = 2'd2; end
                         6'd34: begin kc = 6'd50; km = 2'd2; end
                         6'd35: begin kc = 6'd23; km = 2'd2; end
@@ -140,9 +142,7 @@ module exelvision_c64map (
                         6'd51: begin kc = 6'd17; km = 2'd2; end
                         6'd53: begin kc = 6'd19; km = 2'd1; end
                         6'd54: begin kc = 6'd51; km = 2'd1; end
-                        6'd56: begin kc = 6'd20; km = 2'd2; end
                         6'd57: begin kc = 6'd16; km = 2'd2; end
-                        6'd59: begin kc = 6'd28; km = 2'd2; end
                         6'd60: begin kc = 6'd6; km = 2'd2; end
                         6'd62: begin kc = 6'd56; km = 2'd2; end
                         6'd63: begin kc = 6'd12; km = 2'd2; end
