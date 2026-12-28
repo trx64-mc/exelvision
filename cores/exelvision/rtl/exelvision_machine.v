@@ -40,7 +40,7 @@ module exelvision_machine #(
     output wire         hblank,
     output wire         vblank,
     // sound: the speech chip, the cassette line and the tape, mixed (signed 16 bit)
-    output reg  signed [15:0] mix = 16'sd0,
+    output wire signed [15:0] mix,
     // status
     output reg  [31:0]  frames = 32'd0,
     output wire         led_disco,
@@ -224,10 +224,8 @@ module exelvision_machine #(
     assign rgb565 = {{5{r}}, {6{g}}, {5{b}}};
 
     // ---------------------------------------------------------------- sound: the speech chip, the cassette line (the start-up tune is played on it) and, lower, the tape
-    // (the mix of shaeon/exl100's exl100_top.sv: {voz, 0} + cas_out +-6144 + the tape +-1536 while it runs and "Tape sound" is on)
-    always @(posedge clk) begin
-        mix <= {voz[13], voz, 1'b0} + (cas_out ? 16'sd6144 : -16'sd6144) + ((tape_snd && k7_marcha) ? (k7_senal ? 16'sd1536 : -16'sd1536) : 16'sd0);
-    end
+    // (exelvision_audio.v; the way down to the sample rate is in layer2)
+    exelvision_mix mixer (.clk(clk), .voz(voz), .cas(cas_out), .tape_on(tape_snd && k7_marcha), .tape(k7_senal), .mix(mix));
 
     // ---------------------------------------------------------------- counters for the status
     reg vb_d = 1'b1;

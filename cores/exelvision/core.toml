@@ -4,7 +4,7 @@
 id           = "exelvision"
 name         = "Exelvision EXL100"                 # the .cor manifest's name; app/desc.toml [core] name is the same text
 short        = "EXEL"
-version      = "0.1.1"
+version      = "0.1.2"
 parts        = ["t50", "t100"]
 experimental = true
 # the files the gateware reads besides this core's own: the rows of stage.toml (stage path = file of this repository; the build stages each
@@ -15,7 +15,7 @@ defs         = ""
 # the core's own RTL besides layer2_exelvision.v, read in this order by the build
 rtl          = ["rtl/exelvision_regs.v", "rtl/exelvision_xfer.v", "rtl/exelvision_pll.v", "rtl/exelvision_clken.v", "rtl/exelvision_keys.v", "rtl/exelvision_kbd.v",
                 "rtl/exelvision_c64map.v", "rtl/exelvision_usbmap.v", "rtl/exelvision_ddr.v", "rtl/exelvision_rec.v", "rtl/exelvision_disk.v", "rtl/exelvision_pixw.v", "rtl/exelvision_clk_load.v", "rtl/exelvision_jrd.v",
-                "rtl/exelvision_machine.v",
+                "rtl/exelvision_audio.v", "rtl/exelvision_machine.v",
                 "rtl/exl100/tms7000.v", "rtl/exl100/tms3556.v", "rtl/exl100/exl_ir_tx.v", "rtl/exl100/exl_uart_tx.v", "rtl/exl100/exl_k7.v",
                 "rtl/exl100/exl_modem.v", "rtl/exl100/exl_raton.v", "rtl/exl100/exl_vsm.v", "rtl/exl100/floppy.v", "rtl/exl100/fdc1772.v",
                 "rtl/exl100/exl135.v", "rtl/exl100/TMS5220.vhd", "rtl/exl100/exl100.v"]

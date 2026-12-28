@@ -410,14 +410,17 @@ module layer2_exelvision (
     assign pix_y = dy;
 
     // ---------------------------------------------------------------- sound: the machine's mix on the host's sample clock (T353 D10)
-    // `mix` changes in clk (29 MHz); the host takes audio_l/audio_r on audio_sample_en (mclk). One word at a time in a handshake, the last word held.
+    // `mix` changes in clk (29 MHz); the host takes audio_l/audio_r on audio_sample_en (mclk). Into mclk one word at a time in a handshake, the last word held;
+    // there it is filtered and reduced to the sample rate (exelvision_decim).
     wire        mx_v;
     wire [15:0] mx_d;
     exelvision_xfer #(.W(16)) xf_mix (.a_clk(clk), .a_rst(1'b0), .a_put(1'b1), .a_data(mix), .a_busy(), .a_done(), .b_clk(mclk), .b_valid(mx_v), .b_data(mx_d));
     reg signed [15:0] mx_q = 16'sd0;
     always @(posedge mclk) if (mx_v) mx_q <= mx_d;
-    assign audio_l = {mx_q, 8'd0};
-    assign audio_r = {mx_q, 8'd0};
+    wire signed [15:0] snd;
+    exelvision_decim decim (.mclk(mclk), .d(mx_q), .sample_en(audio_sample_en), .q(snd));
+    assign audio_l = {snd, 8'd0};
+    assign audio_r = {snd, 8'd0};
 
     // ---------------------------------------------------------------- a load on every clock port (MultiCore's DDT cores do the same)
     exelvision_clk_load ld_gclk (.clk(c64_gclk));

@@ -18,3 +18,4 @@ jobs:
       - run: bash cores/exelvision/sim/ir/run.sh
       - run: bash cores/exelvision/sim/cpu/run.sh
       - run: bash cores/exelvision/sim/speech/run.sh
+      - run: bash cores/exelvision/sim/audio/run.sh
