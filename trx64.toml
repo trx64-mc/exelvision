@@ -23,7 +23,10 @@ approvers = [682272]
 release = ""
 
 [registry]
-publish = false
+# a tag v<x.y.z> makes the full release and the core's entry in the registry (pipeline.yml, job `registry`)
+publish = true
 repository = "trx64-mc/registry"
 maintainer = "Jondalar"
 state = "experimental"
+# the board's F5 Download shows the entry only with "Show test entries" on, until a person with real software has tested the core
+listed = "test"

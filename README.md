@@ -3,14 +3,38 @@
 The French home computer Exelvision EXL 100 (1984), and the Exeltel, for TRX64U MultiCore on the C64 Ultimate and the Ultimate 64 Elite II (XC7A50T or XC7A100T).
 The machine is the work of Carlos Palmero (shaeon), https://github.com/shaeon/exl100, GPL-3.0-or-later; `PROVENANCE.md` names every file and every change.
 
-**Experimental.** 0.1.2 changes the delete key and the sound (Changelog below); neither is tried on a board yet.
+**0.1.2 is a test version** (state experimental, listed in the core registry as `test`). 0.1.1 started on a tester's board; the changes of 0.1.2, the delete key and the sound
+(Changelog below), are not tried on a board yet.
+
+## Get it
+
+- From the host menu: F8 System, tab 4 Registries, `Show test entries` to `On`; then F5 Download lists `Exelvision EXL100`, marked `test`. Without that setting it is not in the list.
+- Or by hand: the `.cor` of a [release](https://github.com/trx64-mc/exelvision/releases) into `cores/` on the USB stick or the SD card. `exelvision.cor` is for the XC7A50T, `exelvision_100T.cor` for
+  the XC7A100T; on the card the name is always `exelvision.cor`. `SHA256SUMS` lies beside them.
 
 ## What you need
 
 - MultiCore host 0.3.8 or later; `Restart Core` needs host 0.4.0.
-- Your own ROM files in `cores/exelvision/roms/` on the card or stick, none is in this repository: `exl100in.bin` (2,048 bytes) and `exl100_7041.bin` (4,096 bytes). For the Exeltel also
-  `exeltel_7040.bin`, `exeltel14.bin` or `amper.bin`, and `cm62312.bin` (speech). Optional: `exelmemoire.rom`, `exeldisk.rom`. The menu names a file that is missing or wrong.
-- Exelbasic is a cartridge: without one the machine has no BASIC.
+- Your own ROM files in `cores/exelvision/roms/` on the USB stick or the SD card. None is in this repository, the `.cor` or a release. The menu names a file that is missing or wrong.
+
+| File | Size | SHA-1 | |
+|---|---|---|---|
+| `exl100in.bin` | 2,048 | `98a07297dcdacef41c793c197b6496dac1e8e744` | **needed**: the ROM inside the TMS7020 |
+| `exl100_7041.bin` | 4,096 | `b71d545664a974d8ad39bdf600c5b9884c3efab6` | **needed**: the ROM inside the TMS7041 |
+| `exelmemoire.rom` | 8,192 | not checked | optional: the CROS of the Exelmemoire |
+
+- Exelbasic is a cartridge: without one the machine has no BASIC. A cartridge image (`.rom` or `.bin`; 8,192, 16,384, 32,256 or 32,768 bytes) may lie anywhere on the stick or card.
+
+## What does not work in 0.1.2
+
+- **The Exeltel / Amper:** the menu has no row that switches the machine over, so the core is always an EXL 100. The Exeltel's ROM files are read but not used.
+- **The EXL135 disk unit and the Exelmouse:** both are in the gateware, the menu does not switch them on. A `.fd` image can be put in, the machine does not see the drive.
+- **The modem's way to the network and the 64 KB Exelmemoire** are not built. There is no printer.
+
+## Not tried on a board yet
+
+The delete key and the sound of 0.1.2, tapes (load and save), the Exelmemoire's file, joysticks and the A/V port. Use copies of your files. Known from the source core: the program
+"Musical A" hangs; the fix of the video chip offered there (shaeon/exl100 #1) is not in this core.
 
 Problems and wishes: https://github.com/Jondalar/TRX64U-MultiCore/issues
 
@@ -42,8 +66,8 @@ Tape save (S9): `Tape: record` before `SAVE`, `Tape: stop and save .k7` after it
 most 1,048,576 symbols (about 32 KB of data); the decoder takes the half periods of the ROM's write routine as `exl_k7.v` plays them (about 395 us for a 0, 203 us for a 1, a gap of
 3 ms ends a block). The real ROM's write routine has not run against it (no ROM): a board step.
 
-The Exeltel / Amper: the app takes the 7040, the 64 KB system ROM and the speech ROM from the person's files, and builds the 7042 firmware from the 7041 as the source core does.
-The modem bridge to the network and the 64 KB Exelmemoire are not built. The Exelmouse: the registers and the base's mouse sink are wired (its sign convention is not proven: board step).
+The Exeltel / Amper (not to be chosen in the menu yet): the app takes the 7040 (`exeltel_7040.bin`), the 64 KB system ROM (`exeltel14.bin` or `amper.bin`) and the speech ROM (`cm62312.bin`)
+from the person's files, and builds the 7042 firmware from the 7041 as the source core does. The EXL135's boot ROM is `exeldisk.rom`. The sign convention of the Exelmouse is not proven.
 
 Keyboard: every key press is sent whole, however short: the EXL's SHIFT, CTL or FCT as a key of its own, then the key (`exelvision_kbd.v`, `exelvision_keys.v`). On the C64 keyboard
 letters, digits, SHIFT + digit and the punctuation type what the key says; the EXL's accents come its own way: tap SHIFT, then the digit (2 é, 7 è, 9 ç, 0 à). On a USB keyboard:
