@@ -3,6 +3,7 @@
 //   1. the C64 matrix table (rtl/exelvision_c64map.v) against sim/keys/c64map.exp, every key without and with the C64's SHIFT
 //   2. the USB tables (rtl/exelvision_usbmap.v) against sim/keys/usbmap.exp, every entry of both layouts
 //   3. the key sequencer (rtl/exelvision_keys.v): every press is sent whole, a modifier and its release before the key, a held key stays (typing with the real firmware: sim/type)
+//   3b. backspace (#376): the C64's DEL and USB Backspace are LEFT and DEL, whole again and again while held; with SHIFT and as USB Delete they are the EXL's DEL
 //   4. the whole path in exelvision_machine.v: the app's key events (cmd 3: release, usage), the C64 matrix, the two joysticks with the choice of port, the priorities
 // The expected files are written by app/tools/gen_keymaps.py from the same tables as the gateware, so 1 and 2 prove that the generated Verilog is the table; the tables'
 // own content (every channel reachable, no channel twice) is checked there and by tests/test_keymaps.py.
@@ -23,10 +24,28 @@ module tb_keys;
 
     // ---- 3. the sequencer, with short times (1 ms) to keep the bench short
     reg s_push = 1'b0, s_held = 1'b0, s_rst = 1'b1; reg [5:0] s_mod = 6'd63, s_key = 6'd63; wire [5:0] s_canal; wire s_busy;
-    exelvision_keys #(.CLK_HZ(29000000), .SEND_US(1000), .GAP_US(1000)) seq (.clk(clk), .rst(s_rst), .push(s_push), .push_mod(s_mod), .push_key(s_key), .held(s_held), .canal(s_canal), .busy(s_busy));
+    exelvision_keys #(.CLK_HZ(29000000), .SEND_US(1000), .GAP_US(1000), .REP_US(3000)) seq (.clk(clk), .rst(s_rst), .push(s_push), .push_mod(s_mod), .push_key(s_key), .held(s_held), .canal(s_canal), .busy(s_busy));
     reg [5:0] s_last = 6'd63; integer s_n = 0; reg [5:0] s_log [0:63];
     always @(posedge clk) begin s_last <= s_canal; if (s_canal != s_last) begin s_log[s_n] = s_canal; s_n = s_n + 1; end end
     task job(input [5:0] mo, input [5:0] k); begin @(posedge clk); s_mod <= mo; s_key <= k; s_push <= 1'b1; @(posedge clk); s_push <= 1'b0; end endtask
+
+    // ---- 3b. the keyboard's presses
+    reg [63:0] bk = 64'd0; reg bev = 1'b0; reg [7:0] bcode = 8'd0; wire bp; wire [5:0] bm, bkey;
+    exelvision_kbd #(.CLK_HZ(29000000), .TICK_US(100), .WAIT_US(100)) kbd (.clk(clk), .rst(s_rst), .keys(bk), .restore(1'b0), .ev(bev), .ev_code(bcode), .layout(1'b0),
+        .push(bp), .push_mod(bm), .push_key(bkey), .held());
+    reg [11:0] got = 12'hFFF;
+    always @(posedge clk) if (bp) got <= {bm, bkey};
+    task press(input shift, input usb_key, input [6:0] code, input [5:0] want_mod, input string what);
+        begin
+            got = 12'hFFF;
+            if (shift) begin bk[15] = 1'b1; repeat (10000) @(posedge clk); end
+            if (usb_key) begin @(posedge clk); bcode <= {1'b0, code}; bev <= 1'b1; @(posedge clk); bev <= 1'b0; end else bk[0] = 1'b1;
+            repeat (10000) @(posedge clk);
+            if (got !== {want_mod, 6'd25}) begin $display("FAIL: %s: modifier %0d key %0d", what, got[11:6], got[5:0]); errors = errors + 1; end else $display("PASS %s", what);
+            if (usb_key) begin @(posedge clk); bcode <= {1'b1, code}; bev <= 1'b1; @(posedge clk); bev <= 1'b0; end else bk = 64'd0;
+            bk = 64'd0; repeat (10000) @(posedge clk);
+        end
+    endtask
 
     // ---- 4. the machine's input path
     reg m_rst = 1'b1;
@@ -99,6 +118,18 @@ module tb_keys;
         if (s_canal !== 6'd24) begin $display("FAIL: a held key: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: a held key stays");
         s_held = 1'b0; repeat (4) @(posedge clk);
         if (s_canal !== 6'd63) begin $display("FAIL: release: %0d", s_canal); errors = errors + 1; end else $display("PASS sequencer: and is let go");
+        s_n = 0; s_held = 1'b1; job(6'd4, 6'd25); repeat (600000) @(posedge clk);          // about 21 ms: the pair, 3 ms, then again and again
+        if (s_n < 12 || s_log[0] !== 4 || s_log[1] !== 63 || s_log[2] !== 25 || s_log[3] !== 63 || s_log[4] !== 4 || s_log[6] !== 25 || s_log[8] !== 4 || s_log[10] !== 25)
+            begin $display("FAIL: backspace held: %0d changes", s_n); errors = errors + 1; end
+        else $display("PASS sequencer: a held backspace is LEFT, DEL again and again, DEL is not held on its own");
+        s_held = 1'b0; wait (!s_busy); repeat (4) @(posedge clk);
+        n = s_n; repeat (200000) @(posedge clk);
+        if (s_n !== n || s_canal !== 6'd63) begin $display("FAIL: backspace let go goes on"); errors = errors + 1; end else $display("PASS sequencer: let go, it stops");
+        // ---- 3b
+        press(0, 0, 0, 6'd4, "C64 DEL is LEFT, DEL");
+        press(1, 0, 0, 6'd32, "C64 SHIFT + DEL is the EXL's DEL (with SHIFT)");
+        press(0, 1, 7'h2A, 6'd4, "USB Backspace is LEFT, DEL");
+        press(0, 1, 7'h4C, 6'd63, "USB Delete is the EXL's DEL");
         // ---- 4
         repeat (4) @(posedge clk); m_rst = 1'b0; repeat (20) @(posedge clk);
         // the USB keyboard by label: the key at the US Q position is labelled A on an AZERTY keyboard

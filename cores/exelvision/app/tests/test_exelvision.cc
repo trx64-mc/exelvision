@@ -469,7 +469,7 @@ int main()
     exelvision_disk_break(0);
 
     // K1 (S6): the menu's table of the C64 keys comes from the generator's table
-    CHECK(call0("exelvision.keytable", msg, sizeof msg) == OPE_OK && strstr(dlg_text, "RUN/STOP    -> ESC") && strstr(dlg_text, "C=          -> FCT") && strstr(dlg_text, "SHIFT: LEFT"));
+    CHECK(call0("exelvision.keytable", msg, sizeof msg) == OPE_OK && strstr(dlg_text, "RUN/STOP    -> ESC") && strstr(dlg_text, "DEL         -> LEFT, DEL   SHIFT: DEL") && strstr(dlg_text, "C=          -> FCT") && strstr(dlg_text, "SHIFT: LEFT"));
 
     // L7
     api.abi_major = U2A_ABI_MAJOR + 1;

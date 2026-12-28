@@ -274,6 +274,8 @@ def c64_text(t):
         b = ""
         if es:
             b = "   SHIFT: " + exl_label(es[0], es[1] if es[1] != FOLLOW else OFF)
+        if C64_NAME[i] == "DEL":                             # exelvision_kbd.v: a backspace; the EXL's own DEL (under the cursor) with SHIFT
+            a, b = "LEFT, DEL", "   SHIFT: DEL"
         rows.append("%-11s -> %s%s" % (C64_NAME[i], a, b))
     rows += ["SHIFT       -> SHIFT", "CTRL        -> CTL", "C=          -> FCT", "RESTORE     -> LOCK", "Letters, digits and SHIFT + digit type as they are labelled.",
              "Accents and the EXL's other signs: tap SHIFT, then the digit."]

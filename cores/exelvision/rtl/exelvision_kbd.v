@@ -3,6 +3,8 @@
 // A press is the moment a key goes down; the table and the modifiers are read then, so what is let go first (the key or SHIFT) makes no difference.
 //   C64: the matrix is looked at every TICK_US (contact bounce); of the keys that went down the lowest index is the press. RESTORE is the EXL's LOCK.
 //   USB: {release, HID usage}; the table is read WAIT_US after the event, so a modifier of the same report counts.
+// The C64's DEL and a USB keyboard's Backspace, without a modifier, delete to the left: the EXL's DEL takes the character under the cursor (at the end of a line: nothing),
+// so they are pushed as LEFT and DEL (exelvision_keys.v). With SHIFT, CTL or FCT they are the EXL's DEL with that modifier; USB Delete (0x4C) is the EXL's DEL.
 // A modifier that goes down and up with no key between is sent as a key of its own (the EXL's own way: SHIFT, then the key).
 `timescale 1ns / 1ps
 module exelvision_kbd #(
@@ -24,6 +26,8 @@ module exelvision_kbd #(
 );
     localparam [31:0] T_TICK = (CLK_HZ / 1000000) * TICK_US, T_WAIT = (CLK_HZ / 1000000) * WAIT_US;
     localparam [63:0] MODS = (64'd1 << 15) | (64'd1 << 52) | (64'd1 << 58) | (64'd1 << 61);
+    localparam [5:0] K_LEFT = 6'd4, K_DEL = 6'd25;
+    localparam [6:0] C_DEL = 7'd0, U_BS = 7'h2A;           // the C64's INST/DEL key; the USB usage Backspace
     function [5:0] modkey(input sh, input ct, input fc); modkey = sh ? 6'd32 : ct ? 6'd8 : fc ? 6'd15 : 6'd63; endfunction
 
     // ---- the C64 matrix
@@ -84,10 +88,12 @@ module exelvision_kbd #(
             // one push a clock: USB, the matrix, a modifier alone
             if (u_fire) begin
                 u_pend <= 1'b0; src_usb <= 1'b1; hold_en <= 1'b1; used <= 1'b1;
-                push <= ent[5:0] != 6'd63; push_key <= ent[5:0]; push_mod <= modkey(u_shift, u_ctl, u_fct);
+                push <= ent[5:0] != 6'd63; push_key <= ent[5:0];
+                push_mod <= (last == U_BS && ent[5:0] == K_DEL && modkey(u_shift, u_ctl, u_fct) == 6'd63) ? K_LEFT : modkey(u_shift, u_ctl, u_fct);
             end else if (c_ev && tick != T_TICK - 32'd1) begin
                 c_ev <= 1'b0; src_usb <= 1'b0; hold_en <= 1'b1; used <= 1'b1;
-                push <= c_k != 6'd63; push_key <= c_k; push_mod <= c_idx[6] ? 6'd63 : modkey(c_shift, c_ctl, c_fct);
+                push <= c_k != 6'd63; push_key <= c_k;
+                push_mod <= c_idx[6] ? 6'd63 : (c_idx == C_DEL && modkey(c_shift, c_ctl, c_fct) == 6'd63) ? K_LEFT : modkey(c_shift, c_ctl, c_fct);
             end else if (any_d && !any_mod && !u_pend) begin
                 if (!used) begin push <= 1'b1; push_key <= alone; push_mod <= 6'd63; hold_en <= 1'b0; end
             end

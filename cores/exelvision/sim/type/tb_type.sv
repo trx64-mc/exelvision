@@ -27,7 +27,7 @@ module tb_type;
             prev <= mach.pc41_out;
             if (prev == 8'h01) begin
                 if (mach.pc41_out == 8'h04) lastc <= 8'd0;
-                else if (mach.pc41_out[7:4] != 4'h8 && mach.pc41_out != lastc) begin lastc <= mach.pc41_out; got = {got, $sformatf("%02x ", mach.pc41_out)}; end
+                else if ((mach.pc41_out[7:4] != 4'h8 || mach.pc41_out == 8'h83) && mach.pc41_out != lastc) begin lastc <= mach.pc41_out; got = {got, $sformatf("%02x ", mach.pc41_out)}; end
             end
         end
     end
@@ -80,6 +80,9 @@ module tb_type;
         // SHIFT tapped alone is the EXL's own way: the next letter is a small one, the one after it a capital again
         m[15] = 1'b1; ms(80); m[15] = 1'b0; ms(80); c64(10,0,0,80,60); c64(10,0,0,80,60); m[15] = 1'b1; ms(80); m[15] = 1'b0; ms(80); c64(59,0,0,80,60);
         want("61 41 11 ", "SHIFT tapped, then the key");
+        // DEL (#376): the EXL's own takes the character under the cursor, so the C64's DEL and USB Backspace are cursor left (83) and DEL (08)
+        c64(10,0,0,80,60); c64(28,0,0,80,60); c64(20,0,0,80,60); c64(0,0,0,80,60); us(7'h2A,0,80,600); us(7'h4C,0,80,600); c64(0,1,0,80,60);
+        want("41 42 43 83 08 83 08 08 08 ", "DEL: C64 DEL, USB Backspace, USB Delete, SHIFT + DEL");
         if (errors == 0) $display("ALL PASS"); else $display("FAILED: %0d", errors);
         $finish;
     end
