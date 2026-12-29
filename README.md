@@ -3,7 +3,7 @@
 The French home computer Exelvision EXL 100 (1984), and the Exeltel, for TRX64U MultiCore on the C64 Ultimate and the Ultimate 64 Elite II (XC7A50T or XC7A100T).
 The machine is the work of Carlos Palmero (shaeon), https://github.com/shaeon/exl100, GPL-3.0-or-later; `PROVENANCE.md` names every file and every change.
 
-**0.1.2 is a test version** (state experimental, listed in the core registry as `test`). 0.1.1 started on a tester's board; the changes of 0.1.2, the delete key and the sound
+**0.1.3 is a test version** (state experimental, listed in the core registry as `test`). 0.1.1 started on a tester's board; the changes of 0.1.2, the delete key and the sound
 (Changelog below), are not tried on a board yet.
 
 ## Get it
@@ -25,7 +25,7 @@ The machine is the work of Carlos Palmero (shaeon), https://github.com/shaeon/ex
 
 - Exelbasic is a cartridge: without one the machine has no BASIC. A cartridge image (`.rom` or `.bin`; 8,192, 16,384, 32,256 or 32,768 bytes) may lie anywhere on the stick or card.
 
-## What does not work in 0.1.2
+## What does not work in 0.1.3
 
 - **The Exeltel / Amper:** the menu has no row that switches the machine over, so the core is always an EXL 100. The Exeltel's ROM files are read but not used.
 - **The EXL135 disk unit and the Exelmouse:** both are in the gateware, the menu does not switch them on. A `.fd` image can be put in, the machine does not see the drive.
@@ -83,6 +83,7 @@ Sound: the speech chip (the start-up tune is its voice) is limited to the real c
 
 ## Changelog
 
+- **0.1.3**: SDK 0.10.0: the web page of the running core with the PIN of the host's page (host 0.4.0), one access key for the host and all cores, the MultiCore folder of host 0.4.0. The machine is unchanged.
 - **0.1.2** (#376): the C64's `INST/DEL` and USB Backspace delete to the left; the sound is louder (speech 5 times, cassette line 1.7 times), cannot wrap around and is filtered before the reduction to 48 kHz.
 - **0.1.1**: the keyboard sends every press whole (SHIFT and its release, then the key).
 - **0.1.0**: first test version.
