@@ -12,7 +12,6 @@ The machine is the work of Carlos Palmero (shaeon), https://github.com/shaeon/ex
 - **Optical sound**: the sound also comes out of the 3.5 mm audio jack as S/PDIF (48 kHz). You need an optical cable with a 3.5 mm mini-TOSLINK plug.
 - **Steadier picture for capture devices**: the vertical sync now starts together with the horizontal one. At a picture change, the pause and the time of the question follow the host's
   `Sync pause` and `Confirm time` (F8, host 0.4.1).
-- **Bug report** in the core's F8 writes the report now. Before, it did nothing ([#563](https://github.com/Jondalar/TRX64U-MultiCore/issues/563)).
 - **ROM versions**: the menu names a known dump of the TMS7020, TMS7041 and Exeltel ROMs, and the host's ROM import (F8 System > `Cores and ROMs`, key **I**) finds such a dump under any file name.
 - Built with SDK 0.11.0.
 
@@ -93,7 +92,7 @@ Sound: the speech chip (the start-up tune is its voice) is limited to the real c
 
 ## Changelog
 
-- **0.2.0**: optical S/PDIF sound, the case LEDs chosen in the host, steadier sync, the bug report works, ROM versions named; SDK 0.11.0. See `New in 0.2.0`.
+- **0.2.0**: optical S/PDIF sound, the case LEDs chosen in the host, steadier sync, ROM versions named; SDK 0.11.0. See `New in 0.2.0`.
 - **0.1.3**: SDK 0.10.0: the web page of the running core with the PIN of the host's page (host 0.4.0), one access key for the host and all cores, the MultiCore folder of host 0.4.0. The machine is unchanged.
 - **0.1.2** (#376): the C64's `INST/DEL` and USB Backspace delete to the left; the sound is louder (speech 5 times, cassette line 1.7 times), cannot wrap around and is filtered before the reduction to 48 kHz.
 - **0.1.1**: the keyboard sends every press whole (SHIFT and its release, then the key).
