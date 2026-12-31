@@ -266,3 +266,82 @@ reg_btn = "mouse.btn"
 clamp = 4000
 step = 127
 interval_ms = 2
+
+# ---- what a client of the running core shows (T389 D10, D11; record 12 of the .cor): the status panels and the words of the core's own operations
+[[panel]]
+title = "MEDIA"
+rows = [
+  { label = "Cartridge", state = "exelvision.cart" },
+  { label = "Tape", state = "exelvision.tape" },
+  { label = "Exelmemoire", state = "exelvision.memo" },
+]
+
+[[panel]]
+title = "MACHINE"
+rows = [
+  { label = "Exelmemoire", setting = "Exelmemoire" },
+  { label = "Speech chip", setting = "Speech chip" },
+  { label = "Joystick", setting = "Orange joystick" },
+  { label = "USB keyboard", setting = "USB keyboard" },
+  { label = "Up", state = "machine.uptime" },
+]
+
+[[command]]
+op = "exelvision.cart_load"
+title = "Insert a cartridge"
+help = "Puts a .rom or .bin file into the cartridge slot; give the path of the file."
+word = "/cart"
+
+[[command]]
+op = "exelvision.cart_eject"
+title = "Remove the cartridge"
+help = "Empties the cartridge slot."
+word = "/cartout"
+
+[[command]]
+op = "exelvision.tape_load"
+title = "Load a tape"
+help = "Puts a .k7 file into the tape deck; give the path of the file."
+word = "/tape"
+
+[[command]]
+op = "exelvision.tape_eject"
+title = "Eject the tape"
+help = "Takes the tape out of the deck."
+word = "/tapeout"
+
+[[command]]
+op = "exelvision.tape_play"
+title = "Tape: play or pause"
+help = "Starts the tape, or pauses it."
+word = "/play"
+
+[[command]]
+op = "exelvision.tape_rewind"
+title = "Tape: rewind"
+help = "Winds the tape back to its start."
+word = "/rewind"
+
+[[command]]
+op = "exelvision.tape_rec"
+title = "Tape: record"
+help = "Records what the machine writes to the tape; use it before SAVE."
+word = "/record"
+
+[[command]]
+op = "exelvision.tape_save"
+title = "Tape: stop and save"
+help = "Stops the recording and writes it as a .k7 file into the core's folder."
+word = "/tapesave"
+
+[[command]]
+op = "exelvision.save"
+title = "Save the picture"
+help = "Writes the picture of the machine into a file."
+word = "/shot"
+
+[[command]]
+op = "exelvision.keytable"
+title = "C64 key table"
+help = "Shows which keys of the C64 keyboard give the keys of the EXL 100."
+word = "/keys"
