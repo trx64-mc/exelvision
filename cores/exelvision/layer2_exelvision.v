@@ -468,7 +468,7 @@ module layer2_exelvision (
     assign dma_done_tgl = 1'b0;
     assign dma_rdata_q = 8'd0;
     assign drive_dbg = 256'd0;
-    assign drive_leds_n = 3'b111;
+    assign drive_leds_n = {2'b11, ~s_dbusy};     // [0] floppy (T385): the disk controller is busy
     assign drv_addr = 26'd0;
     assign drv_be = 4'd0;
     assign drv_tgl = 1'b0;
