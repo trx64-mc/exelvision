@@ -42,6 +42,11 @@ Test files of the same commit (`test/` there, GPL as above), used by `cores/exel
 | `cores/exelvision/sim/cpu/compara.py` | `test/compara.py` | `84c14276c041fa982f087b030e0ff96be08387e0d85a962d17812edb64cf03a5` | unchanged |
 | `cores/exelvision/app/tools/hacer_7042.py` | `tools/hacer_7042.py` | `410a77d09939f19eb1dca7620f8845ba3119e09133eb1af13544ce50dd6919e1` | unchanged |
 
+## Blocks of the foundation
+
+The copies of blocks of [trx64-mc/sdk-foundation](https://github.com/trx64-mc/sdk-foundation) under `blocks/` are listed in `trx64.sources.toml` with block, original path, SHA-256 and kit release.
+The large-core host files and the SD card block `sd-slow` are of kit-0.3.0.
+
 ## Changes
 
 - **C1 `exl100.v` (T353 D4).** Two parameters `CART_EXT` and `MEMO_EXT`, default `MEM_EXT`: with `MEM_EXT = 1` the cartridge, and the Exelmemoire RAM and its CROS, can stay in
