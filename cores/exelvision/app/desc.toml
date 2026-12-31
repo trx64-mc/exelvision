@@ -51,6 +51,9 @@ names = ["exl100in.bin", "exl100in.rom", "tms7020.rom"]
 sizes = [2048]
 required = true
 put_op = "exelvision.put_7020"
+sha1 = [
+    "98a07297dcdacef41c793c197b6496dac1e8e744 exl100in",
+]
 
 [[rom]]
 role = "EXL 100 I/O CPU (TMS7041 internal ROM)"
@@ -58,24 +61,37 @@ names = ["exl100_7041.bin", "exl100_7041.rom", "tms7041.rom"]
 sizes = [4096]
 required = true
 put_op = "exelvision.put_7041"
+sha1 = [
+    "b71d545664a974d8ad39bdf600c5b9884c3efab6 exl100_7041",
+]
 
 [[rom]]
 role = "Exeltel main CPU (TMS7040 internal ROM, optional)"
 names = ["exeltel_7040.bin", "exeltel_7040.rom"]
 sizes = [4096]
 put_op = "exelvision.put_7040"
+sha1 = [
+    "442a852eb68ef78974733d169084752a131de23d exeltel_7040",
+]
 
 [[rom]]
 role = "Exeltel / Amper system ROM (64 KB, optional)"
 names = ["exeltel14.bin", "amper.bin", "exeltel.bin"]
 sizes = [65536]
 put_op = "exelvision.put_exeltel"
+sha1 = [
+    "2cb4c784fba3aec52770999bb99a9a303269bf89 exeltel14 French",
+    "3bff16542f8ac55b9841084ea38034132459facb amper Spanish",
+]
 
 [[rom]]
 role = "Exeltel speech ROM (16 KB, optional)"
 names = ["cm62312.bin", "speech.bin"]
 sizes = [16384]
 put_op = "exelvision.put_speechrom"
+sha1 = [
+    "03863087a071b8f22d36a52d18243f1c33e17ff7 cm62312",
+]
 
 [[rom]]
 role = "Exelmemoire CROS (8 KB, optional)"
