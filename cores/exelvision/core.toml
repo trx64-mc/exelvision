@@ -4,7 +4,7 @@
 id           = "exelvision"
 name         = "Exelvision EXL100"                 # the .cor manifest's name; app/desc.toml [core] name is the same text
 short        = "EXEL"
-version      = "0.2.0"
+version      = "0.3.0"
 parts        = ["t50", "t100"]
 experimental = true
 # the files the gateware reads besides this core's own: the rows of stage.toml (stage path = file of this repository; the build stages each
